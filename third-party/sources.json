@@ -1,0 +1,132 @@
+{
+  "verified_at": "2026-11-06",
+  "target": "aarch64-apple-darwin",
+  "coverage": "Primary licenses and verified notices. Deno complete transitive notices remain incomplete.",
+  "files": [
+    {
+      "file": "licenses/OpenCLI-Apache-2.0.txt",
+      "source": "https://raw.githubusercontent.com/jackwener/OpenCLI/36bbbd7f60bd361a96e62e417a28ea09d6c2266b/LICENSE",
+      "sha256": "0210b8b66cf00358242cb921ba2be3a46dfe0190159b1b952388a3880ce1ff54",
+      "form": "verbatim"
+    },
+    {
+      "file": "licenses/yt-dlp-2026.10.26-Unlicense.txt",
+      "source": "https://raw.githubusercontent.com/yt-dlp/yt-dlp/2026.10.26/LICENSE",
+      "sha256": "7e12e5df4bae12cb21581ba157ced20e1986a0508dd10d0e8a4ab9a4cf94e85c",
+      "form": "verbatim"
+    },
+    {
+      "file": "licenses/yt-dlp-2026.10.26-THIRD-PARTY.txt",
+      "source": "https://raw.githubusercontent.com/yt-dlp/yt-dlp/2026.10.26/THIRD_PARTY_LICENSES.txt",
+      "sha256": "472aefe951c7db35e1657c1d13fd337140511ed6f2b329205105ad441c5a02b7",
+      "form": "verbatim"
+    },
+    {
+      "file": "licenses/yt-dlp-ejs-0.8.0-Unlicense.txt",
+      "source": "https://raw.githubusercontent.com/yt-dlp/ejs/0.8.0/LICENSE",
+      "sha256": "b5065838cbac452dfc855ba6e6e031481ad2c68406f70d21ead9321374653e6c",
+      "form": "verbatim"
+    },
+    {
+      "file": "licenses/Deno-2.9.8-MIT.txt",
+      "source": "https://raw.githubusercontent.com/denoland/deno/v2.9.8/LICENSE.md",
+      "sha256": "f62497fffecc0852960c8d3e6934b9db86d16396e9b604072e923892cae3a588",
+      "form": "verbatim"
+    },
+    {
+      "file": "licenses/Deno-2.9.8-Node-types-MIT.txt",
+      "source": "https://raw.githubusercontent.com/denoland/deno/v2.9.8/cli/tsc/dts/node/LICENSE",
+      "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
+      "form": "verbatim"
+    },
+    {
+      "file": "licenses/Deno-2.9.8-Undici-MIT.txt",
+      "source": "https://raw.githubusercontent.com/denoland/deno/v2.9.8/cli/tsc/dts/node/undici/LICENSE",
+      "sha256": "a6db8096b2707bc0102d256917d4d33f298ba36d8c3f25de067a2b5bb379db27",
+      "form": "verbatim"
+    },
+    {
+      "file": "licenses/Deno-2.9.8-WebGPU-MIT.txt",
+      "source": "https://raw.githubusercontent.com/denoland/deno/v2.9.8/ext/webgpu/LICENSE.md",
+      "sha256": "f62497fffecc0852960c8d3e6934b9db86d16396e9b604072e923892cae3a588",
+      "form": "verbatim"
+    },
+    {
+      "file": "licenses/Deno-TypeScript-6.0.3-Apache-2.0.txt",
+      "source": "https://raw.githubusercontent.com/microsoft/TypeScript/v6.0.3/LICENSE.txt",
+      "sha256": "a7d00bfd54525bc694b6e32f64c7ebcf5e6b7ae3657be5cc12767bce74654a47",
+      "form": "verbatim"
+    },
+    {
+      "file": "licenses/Deno-TypeScript-6.0.3-THIRD-PARTY.txt",
+      "source": "https://raw.githubusercontent.com/microsoft/TypeScript/v6.0.3/ThirdPartyNoticeText.txt",
+      "sha256": "1af3c68039c57e539422da82a4faada506ce6d0ea6f90e0b699d02dbcdb7a90c",
+      "form": "verbatim"
+    },
+    {
+      "file": "licenses/Deno-V8-BSD.txt",
+      "source": "https://raw.githubusercontent.com/denoland/v8/ac1e23989121713ca642f6650b34deff7b686896/LICENSE",
+      "sha256": "6ab33af8774a0f396ee3aeeb761e3229057682d6f9fa7f572e390c2cb3a6e509",
+      "form": "verbatim"
+    },
+    {
+      "file": "licenses/Deno-RustyV8-150.4.0-MIT.txt",
+      "source": "https://raw.githubusercontent.com/denoland/rusty_v8/v150.4.0/LICENSE",
+      "sha256": "1c6356fb751d45f0c53093ebf8a7f5e580e802f51999178e19d60f3ec39e147d",
+      "form": "verbatim"
+    },
+    {
+      "file": "licenses/FFmpeg-8.0.1-LGPL-2.1.txt",
+      "source": "https://raw.githubusercontent.com/FFmpeg/FFmpeg/n8.0.1/COPYING.LGPLv2.1",
+      "sha256": "246041b6ecf9bc32d718a62c57877c78b5eb397b6467e74ed7ae2626ab189c30",
+      "form": "verbatim"
+    },
+    {
+      "file": "licenses/FFmpeg-8.0.1-LICENSE.md",
+      "source": "https://raw.githubusercontent.com/FFmpeg/FFmpeg/n8.0.1/LICENSE.md",
+      "sha256": "2e1d16c72fd74e12063776371da757322f8b77589386532f4fd8634bde7de1af",
+      "form": "verbatim"
+    },
+    {
+      "file": "licenses/GPL-3.0.txt",
+      "source": "https://raw.githubusercontent.com/FFmpeg/FFmpeg/n8.0.1/COPYING.GPLv3",
+      "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+      "form": "verbatim"
+    },
+    {
+      "file": "licenses/LAME-3.100-LGPL-2.0.txt",
+      "source": "/opt/homebrew/Cellar/lame/3.100/COPYING",
+      "sha256": "bfe4a52dc4645385f356a8e83cc54216a293e3b6f1cb4f79f5fc0277abf937fd",
+      "form": "verbatim"
+    },
+    {
+      "file": "licenses/LAME-3.100-LICENSE.txt",
+      "source": "/opt/homebrew/Cellar/lame/3.100/LICENSE",
+      "sha256": "7a40cbd8818c57e5285e83c772a459a996d1662c824a879836b97b473c07cae4",
+      "form": "verbatim"
+    },
+    {
+      "file": "licenses/FFmpeg-8.0.1-IJG-notices.txt",
+      "source": [
+        "https://raw.githubusercontent.com/FFmpeg/FFmpeg/n8.0.1/libavcodec/jfdctfst.c",
+        "https://raw.githubusercontent.com/FFmpeg/FFmpeg/n8.0.1/libavcodec/jfdctint_template.c",
+        "https://raw.githubusercontent.com/FFmpeg/FFmpeg/n8.0.1/libavcodec/jrevdct.c"
+      ],
+      "sha256": "50683926fb5d32cd77d5046039df223fa5b5ca09e97d91187d42caa0c7d41ec2",
+      "form": "first comment blocks with source headings"
+    },
+    {
+      "file": "licenses/Magpie-c7810ea-MIT.txt",
+      "source": "https://raw.githubusercontent.com/yetone/magpie/c7810ea5cc5aec34d7efed2b2f776f4786fe5b63/LICENSE",
+      "sha256": "79d2c8444715d4bc453ec4f8a0aaf2051a4c1ee5ac08f5bd2e5848aef87c7572",
+      "form": "verbatim"
+    },
+    {
+      "file": "licenses/link-downloader-a5bdd54-GPL-3.0.txt",
+      "source": "https://raw.githubusercontent.com/MoyerZhang-Claude/link-downloader/a5bdd54ce74774f7bcad5afd86db3117f0cf4d49/LICENSE",
+      "sha256": "e57f1c320b8cf8798a7d2ff83a6f9e06a33a03585f6e065fea97f1d86db84052",
+      "form": "verbatim",
+      "verified_at": "2026-12-27"
+    }
+  ]
+}

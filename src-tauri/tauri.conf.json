@@ -1,0 +1,61 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "AllDown",
+  "version": "0.1.0",
+  "identifier": "local.alldown.app",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://127.0.0.1:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "AllDown",
+        "decorations": true,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "trafficLightPosition": { "x": 19, "y": 28 },
+        "shadow": true,
+        "width": 1000,
+        "height": 760,
+        "minWidth": 780,
+        "minHeight": 600,
+        "backgroundColor": "#f4f4f6"
+      }
+    ],
+    "security": {
+      "capabilities": [{
+        "identifier": "main-window",
+        "description": "允许主窗口拖动、缩放以及关闭与最小化快捷键",
+        "windows": ["main"],
+        "permissions": [
+          "core:window:default",
+          "core:window:allow-start-dragging",
+          "core:window:allow-close",
+          "core:window:allow-minimize"
+        ]
+      }],
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' asset: http://asset.localhost data:; style-src 'self' 'unsafe-inline'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "app"
+    ],
+    "icon": [
+      "icons/icon.icns",
+      "icons/icon.png"
+    ],
+    "resources": [
+      "resources/tools/",
+      "../third-party/"
+    ],
+    "macOS": {
+      "minimumSystemVersion": "12.0",
+      "signingIdentity": "-"
+    }
+  }
+}

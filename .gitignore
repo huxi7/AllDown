@@ -1,0 +1,14 @@
+node_modules/
+dist/
+src-tauri/target/
+src-tauri/gen/
+src-tauri/resources/tools/
+.references/
+.DS_Store
+build/
+test-results/
+*.sqlite*
+*.log
+chrome-profile/
+__pycache__/
+*.pyc

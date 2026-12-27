@@ -1,0 +1,14 @@
+{
+  "sources": {
+    "Assets/Download.png": "562983c272fdad2bfbefcb8049f24b6f249a10e274e9f4ed9df844d3220ade7e",
+    "icon.json": "4a9eebbd9cf63ddba34c3bc9dc8e59aa84c359a9073aef518ee6666db8e56281"
+  },
+  "outputs": {
+    "Assets.car": "3cd0688ad1de58360fe88951ccac6cef74fa83d3cc2c5126e4fe5df71dc938c2",
+    "AllDown.icns": "29a1be5b7bad7157655866aeaa2f6f62e3743560251b081ef2743bf271074f3b",
+    "icon-info.plist": "537e985e60ae96130bc251c5d560803ef46d236125fe5a548aaf1b290ff53523"
+  },
+  "github_repository": "huxi7/alldown-icon-build",
+  "github_run_id": "42218953723",
+  "github_commit": "b5a621edb794b7ffcba72990b083ff000f5efa50"
+}

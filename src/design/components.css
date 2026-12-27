@@ -1,0 +1,361 @@
+/**
+ * [INPUT]: 依赖 tokens.css 的语义变量与 extensions.css 的扩展变量。
+ * [OUTPUT]: 提供连续曲率表面机制与原子组件：按钮、图标按钮、字段、选择器、分段、徽章、开关、
+ *           卡片、列表行、概览格、提示、浮动提示、空态、骨架、进度与焦点规则。
+ * [POS]: design 模块的组件层。只读语义变量与扩展变量，禁止裸色值与 --p-*。
+ *        页面组合写在 src/styles.css。交互组件覆盖 default / hover / focus-visible / active / disabled。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ */
+
+/* ======================================================================
+ * 基础
+ * ==================================================================== */
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--surface-base); color: var(--text-primary);
+  font: var(--weight-regular) var(--font-size-body)/var(--line-height-body) var(--font-sans);
+  -webkit-font-smoothing: antialiased; font-synthesis: none; text-rendering: optimizeLegibility;
+}
+h1, h2, h3, p { margin: 0; font-size: inherit; font-weight: inherit; }
+button, input, select { font: inherit; color: inherit; }
+button { appearance: none; margin: 0; padding: 0; border: 0; background: none; cursor: default; }
+button, label, nav, summary, h1, h2, h3 { user-select: none; -webkit-user-select: none; }
+[hidden] { display: none !important; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.numeric { font-variant-numeric: tabular-nums; }
+input[type='checkbox'] { flex: none; width: var(--space-14); height: var(--space-14); margin: 0; accent-color: var(--brand); }
+
+/* ---- 焦点与禁用：键盘焦点统一 2 点品牌轮廓；禁用阻止动作并退出 Tab 顺序 ---- */
+:is(button, a, select, summary, input[type='checkbox'], [tabindex]):focus-visible {
+  outline: var(--focus-width) solid var(--border-focus); outline-offset: var(--focus-offset);
+}
+button:disabled, select:disabled, input[type='checkbox']:disabled {
+  opacity: var(--opacity-disabled); transform: none; filter: none;
+}
+
+/* ======================================================================
+ * 连续曲率表面
+ *   表面元素自身不画背景与边框。::before 是边缘层，::after 是填充层，两层共用九切片蒙版。
+ *   填充层内缩一个边框宽度，形成同心的连续曲率描边。
+ *   复合阴影原样作用于元素与填充层：外层阴影由元素绘制，填充层的蒙版只保留内高光。
+ *   元素保留 border-radius，只供焦点轮廓与外阴影取形。
+ *   机制只用 :where() 声明，特异性为 0，组件规则无条件覆盖。
+ * ==================================================================== */
+:where(.button, .icon-button, .nav-item, .field, .picker, .segmented, .segment-thumb, .badge, .note, .toast,
+  .card, .skeleton, .save-bar) {
+  --surface-radius: var(--radius-7);
+  --surface-border: 0px;
+  --surface-edge: var(--surface-transparent);
+  --surface-fill: var(--surface-transparent);
+  --surface-shadow: none;
+  position: relative; isolation: isolate;
+  border-radius: var(--surface-radius); box-shadow: var(--surface-shadow);
+}
+:where(.button, .icon-button, .nav-item, .field, .picker, .segmented, .segment-thumb, .badge, .note, .toast,
+  .card, .skeleton, .save-bar)::before,
+:where(.button, .icon-button, .nav-item, .field, .picker, .segmented, .segment-thumb, .badge, .note, .toast,
+  .card, .skeleton, .save-bar)::after {
+  content: ''; position: absolute; z-index: -1; pointer-events: none;
+  border-radius: var(--layer-radius);
+  -webkit-mask-box-image: var(--squircle-mask) var(--squircle-slice) fill / calc(var(--layer-radius) * var(--squircle-span)) / 0 stretch;
+}
+:where(.button, .icon-button, .nav-item, .field, .picker, .segmented, .segment-thumb, .badge, .note, .toast,
+  .card, .skeleton, .save-bar)::before {
+  --layer-radius: var(--surface-radius); inset: 0; background: var(--surface-edge);
+}
+:where(.button, .icon-button, .nav-item, .field, .picker, .segmented, .segment-thumb, .badge, .note, .toast,
+  .card, .skeleton, .save-bar)::after {
+  --layer-radius: calc(var(--surface-radius) - var(--surface-border));
+  inset: var(--surface-border); background: var(--surface-fill); box-shadow: var(--surface-shadow);
+}
+
+/* ======================================================================
+ * 按钮：文本按钮、边框按钮、主按钮、图标按钮
+ * ==================================================================== */
+.button {
+  --surface-radius: var(--radius-6);
+  display: inline-flex; flex: none; align-items: center; justify-content: center; gap: var(--space-5);
+  padding: var(--space-3) var(--space-7); color: var(--text-control);
+  font-size: var(--font-size-small); line-height: var(--line-height-body); white-space: nowrap;
+  transition: color var(--duration-normal) var(--ease-standard), filter var(--duration-normal) var(--ease-standard),
+    transform var(--duration-normal) var(--ease-standard);
+}
+.button::before, .button::after, .icon-button::after, .nav-item::after, .picker::after {
+  transition: background-color var(--duration-normal) var(--ease-standard);
+}
+.button svg { width: var(--space-14); height: var(--space-14); }
+.button:hover:not(:disabled) { --surface-fill: var(--surface-control); color: var(--text-primary); }
+.button:active:not(:disabled) { transform: scale(var(--scale-pressed)); }
+.button.secondary {
+  --surface-border: var(--border-width); --surface-edge: var(--border-subtle); --surface-fill: var(--surface-elevated);
+  --surface-shadow: var(--shadow-button);
+  min-height: var(--control-height); padding: 0 var(--space-10); color: var(--text-secondary);
+}
+.button.secondary:hover:not(:disabled) {
+  --surface-edge: var(--text-muted); --surface-fill: var(--surface-inset); color: var(--text-primary);
+}
+.button.primary {
+  --surface-fill: var(--brand);
+  min-height: var(--control-height); color: var(--on-brand); font-weight: var(--weight-medium);
+}
+.button.primary:hover:not(:disabled) { --surface-fill: var(--brand); color: var(--on-brand); filter: brightness(var(--brightness-hover)); }
+.button.danger:hover:not(:disabled) { --surface-fill: var(--danger-soft); color: var(--danger); }
+.kbd { font: inherit; font-weight: var(--weight-regular); opacity: var(--opacity-hint); }
+
+.icon-button {
+  display: inline-flex; flex: none; align-items: center; justify-content: center;
+  width: var(--icon-button-size); height: var(--icon-button-size); color: var(--text-muted);
+  transition: color var(--duration-normal) var(--ease-standard), transform var(--duration-normal) var(--ease-standard);
+}
+.icon-button:hover:not(:disabled) { --surface-fill: var(--surface-control); color: var(--text-primary); }
+.icon-button:active:not(:disabled) { transform: scale(var(--scale-icon-pressed)); }
+.icon-button.danger:hover:not(:disabled) { --surface-fill: var(--danger-soft); color: var(--danger); }
+
+/* ---- 两段式确认：确认态承接危险动作的前景与柔和底色 ---- */
+:is(.button, .icon-button).armed, :is(.button, .icon-button).armed:hover:not(:disabled) {
+  --surface-fill: var(--danger-soft); color: var(--danger); font-weight: var(--weight-medium);
+}
+.icon-button.armed { width: auto; padding: 0 var(--space-7); font-size: var(--font-size-small); }
+
+/* ======================================================================
+ * 字段：外层绘制表面，原生输入透明并保留键盘与选取行为
+ * ==================================================================== */
+.field {
+  --surface-radius: var(--radius-7); --surface-border: var(--border-width);
+  --surface-edge: var(--border-subtle); --surface-fill: var(--surface-elevated);
+  display: flex; align-items: center; gap: var(--space-6); min-width: 0;
+  height: var(--control-height); padding: 0 var(--space-9); color: var(--text-faint);
+  transition: box-shadow var(--duration-fast) var(--ease-css-ease);
+}
+.field::before { transition: background-color var(--duration-fast) var(--ease-css-ease); }
+.field:focus-within { --surface-edge: var(--border-focus); --surface-shadow: var(--shadow-focus); }
+.field[data-invalid] { --surface-edge: var(--danger); }
+.field[data-disabled] { opacity: var(--opacity-disabled); }
+.field > svg { flex: none; width: var(--space-14); height: var(--space-14); }
+.field-input {
+  flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: none; background: none;
+  color: var(--text-primary); font-size: var(--font-size-control); user-select: text;
+}
+.field-input::placeholder { color: var(--text-faint); }
+.field-input::-webkit-search-cancel-button { display: none; }
+/* 搜索：26 点，聚焦只换边缘色，不加光圈 */
+.field.search { height: var(--search-height); }
+.field.search:focus-within { --surface-shadow: none; }
+.field.search .field-input { font-size: var(--font-size-small); }
+.field > .icon-button { margin-right: calc(-1 * var(--space-9)); }
+.field-hint, .field-error {
+  margin-top: var(--space-5); font-size: var(--font-size-caption); line-height: var(--line-height-hint); overflow-wrap: anywhere;
+}
+.field-hint { color: var(--text-secondary); }
+.field-error { color: var(--danger); user-select: text; }
+
+/* ======================================================================
+ * 选择器：原生菜单保留键盘语义，外层绘制控件底色
+ * ==================================================================== */
+.picker {
+  --surface-radius: var(--radius-6); --surface-fill: var(--surface-control);
+  display: inline-flex; align-items: center; min-width: 0; max-width: 100%;
+  height: var(--picker-height); color: var(--text-primary);
+}
+.picker:hover { --surface-fill: var(--surface-control-hover); }
+.picker select {
+  appearance: none; height: 100%; min-width: 0; max-width: 100%; margin: 0;
+  padding: 0 calc(var(--space-5) * 2 + var(--space-14)) 0 var(--space-8);
+  border: 0; border-radius: inherit; background: none; color: inherit; font-size: var(--font-size-control);
+}
+.picker select:disabled { opacity: 1; }
+.picker[data-disabled] { opacity: var(--opacity-disabled); }
+.picker > svg {
+  position: absolute; right: var(--space-5); width: var(--space-14); height: var(--space-14);
+  color: var(--text-control); pointer-events: none;
+}
+
+/* ======================================================================
+ * 分段：控件底色轨道，选中项由滑动指示器承载
+ * ==================================================================== */
+.segmented {
+  --surface-fill: var(--surface-control);
+  display: inline-flex; flex: none; max-width: 100%; padding: var(--space-2);
+}
+.segment {
+  position: relative; display: inline-flex; align-items: center; gap: var(--space-5);
+  height: var(--segment-height); padding: 0 var(--space-10); border-radius: var(--radius-5);
+  color: var(--text-muted); font-size: var(--font-size-small); white-space: nowrap;
+  transition: color var(--duration-normal) var(--ease-standard), transform var(--duration-fast) var(--ease-standard);
+}
+.segment svg { width: var(--space-14); height: var(--space-14); }
+.segment:hover { color: var(--text-secondary); }
+.segment[data-selected] { color: var(--text-primary); }
+.segment:active { transform: scale(var(--scale-pressed)); }
+.segment > input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; }
+.segment > input:focus-visible + .segment-face { outline: var(--focus-width) solid var(--border-focus); outline-offset: var(--space-3); }
+.segment-face { display: inline-flex; align-items: center; gap: var(--space-5); border-radius: var(--radius-5); }
+.segment-count { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.segment-thumb {
+  --surface-radius: var(--radius-5); --surface-fill: var(--surface-elevated); --surface-shadow: var(--shadow-filter-thumb);
+  position: absolute; top: var(--space-2); left: 0; height: var(--segment-height); pointer-events: none;
+  transition: transform var(--duration-segment) var(--ease-standard), width var(--duration-segment) var(--ease-standard);
+}
+.segment-thumb:not([data-ready]) { transition: none; }
+.segmented > .segment { z-index: 1; }
+
+/* ======================================================================
+ * 徽章：形状符号与文字共同表达状态，颜色只作辅助
+ * ==================================================================== */
+.badge {
+  --surface-radius: var(--radius-4); --surface-fill: var(--surface-control);
+  display: inline-flex; flex: none; align-items: center; gap: var(--space-3); width: fit-content;
+  padding: var(--space-1) var(--space-5); color: var(--text-muted);
+  font-size: var(--font-size-badge); font-weight: var(--weight-semibold); letter-spacing: var(--tracking-badge);
+  line-height: var(--line-height-body); white-space: nowrap;
+}
+.badge.success { --surface-fill: var(--success-soft); color: var(--success); }
+.badge.warning { --surface-fill: var(--warning-soft); color: var(--warning); }
+.badge.danger { --surface-fill: var(--danger-soft); color: var(--danger); }
+.badge.accent { --surface-fill: var(--brand-soft); color: var(--brand); }
+
+/* ======================================================================
+ * 开关：扩展组件，从分段控件推导。轨道为胶囊，滑块为圆形
+ * ==================================================================== */
+.switch { position: relative; flex: none; width: var(--switch-width); height: var(--switch-height); }
+.switch input { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; margin: 0; opacity: 0; }
+.switch-track {
+  display: block; width: 100%; height: 100%; border-radius: var(--radius-999); background: var(--surface-control-hover);
+  transition: background-color var(--duration-normal) var(--ease-standard);
+}
+.switch-track::after {
+  content: ''; position: absolute; top: var(--space-2); left: var(--space-2);
+  width: var(--switch-knob); height: var(--switch-knob); border-radius: var(--radius-999);
+  background: var(--surface-elevated); box-shadow: var(--shadow-filter-thumb);
+  transition: transform var(--duration-segment) var(--ease-standard), background-color var(--duration-normal) var(--ease-standard);
+}
+.switch input:checked + .switch-track { background: var(--brand); }
+.switch input:checked + .switch-track::after {
+  background: var(--on-brand); transform: translateX(calc(var(--switch-width) - var(--switch-knob) - var(--space-2) * 2));
+}
+.switch input:focus-visible + .switch-track { outline: var(--focus-width) solid var(--border-focus); outline-offset: var(--focus-offset); }
+.switch input:disabled + .switch-track { opacity: var(--opacity-disabled); }
+
+/* ======================================================================
+ * 卡片、列表行与概览格
+ * ==================================================================== */
+.card {
+  --surface-radius: var(--radius-12); --surface-border: var(--border-width);
+  --surface-edge: var(--border-subtle); --surface-fill: var(--surface-elevated); --surface-shadow: var(--shadow-card);
+}
+.list-row {
+  display: flex; align-items: center; gap: var(--space-12);
+  min-height: var(--row-height); padding: var(--space-7) var(--space-12) var(--space-7) var(--space-14);
+}
+.list-row + .list-row { border-top: var(--border-width) solid var(--border-divider); }
+.row-copy { flex: 1; min-width: 0; }
+.row-title {
+  display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-weight: var(--weight-medium); letter-spacing: var(--tracking-row);
+}
+.row-subtitle {
+  display: block; margin-top: var(--space-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--text-muted); font-size: var(--font-size-caption);
+}
+.row-icon { flex: none; width: var(--row-icon-size); height: var(--row-icon-size); color: var(--text-secondary); }
+
+.stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: var(--border-width); }
+.kpi { min-width: 0; display: flex; flex-direction: column; padding: var(--space-12) var(--space-14) var(--space-11); }
+.kpi + .kpi { border-left: var(--border-width) solid var(--border-subtle); }
+.kpi-value {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: var(--font-size-metric); font-weight: var(--weight-semibold); letter-spacing: var(--tracking-metric);
+  line-height: var(--line-height-tight); font-variant-numeric: tabular-nums;
+}
+.kpi-value.empty { color: var(--text-faint); }
+.kpi-unit {
+  margin: 0 var(--space-4) 0 var(--space-3); color: var(--text-muted);
+  font-size: var(--font-size-body); font-weight: var(--weight-medium); letter-spacing: var(--tracking-none);
+}
+.kpi-unit:last-child { margin-right: 0; }
+.kpi-label {
+  margin-top: var(--space-3); color: var(--text-muted);
+  font-size: var(--font-size-label); font-weight: var(--weight-semibold); letter-spacing: var(--tracking-label);
+}
+.kpi-note { margin-top: var(--space-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font-size: var(--font-size-label); }
+
+/* ======================================================================
+ * 反馈：就地提示、浮动提示、空态
+ * ==================================================================== */
+.note {
+  --surface-fill: var(--surface-inset);
+  display: flex; align-items: flex-start; gap: var(--space-8); padding: var(--space-10) var(--space-12);
+  color: var(--text-primary); line-height: var(--line-height-hint);
+}
+.note > svg { flex: none; width: var(--icon-size); height: var(--icon-size); margin-top: var(--space-1); color: var(--warning); }
+.note.error > svg { color: var(--danger); }
+.note.success > svg { color: var(--success); }
+.note-content { flex: 1; min-width: 0; overflow-wrap: anywhere; user-select: text; }
+.note > .icon-button { margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-6)) calc(-1 * var(--space-4)) 0; }
+.note-action { margin-top: var(--space-6); }
+
+.toast {
+  --surface-radius: var(--radius-11); --surface-fill: var(--surface-glass); --surface-shadow: var(--shadow-popover);
+  display: flex; align-items: center; gap: var(--space-8); max-width: min(var(--toast-max-width), 100%);
+  padding: var(--space-8) var(--space-8) var(--space-8) var(--space-14);
+  color: var(--text-primary); font-size: var(--font-size-control);
+  animation: fade-in var(--duration-popover-fade) var(--ease-fade-out), rise-in var(--duration-slow) var(--ease-out);
+}
+.toast::after { -webkit-backdrop-filter: var(--blur-popover); backdrop-filter: var(--blur-popover); }
+.toast > svg { flex: none; width: var(--icon-size); height: var(--icon-size); color: var(--warning); }
+.toast.error > svg { color: var(--danger); }
+.toast.success > svg { color: var(--success); }
+.toast > .note-content { padding: var(--space-3) 0; }
+
+.empty-state {
+  display: flex; flex-direction: column; align-items: center; text-align: center;
+  padding: var(--empty-padding-block) var(--empty-padding-inline);
+}
+.empty-state > svg { width: var(--space-24); height: var(--space-24); margin-bottom: var(--space-10); color: var(--text-faint); }
+.empty-state.error > svg { color: var(--danger); }
+.empty-state h3 { color: var(--text-primary); font-weight: var(--weight-medium); }
+.empty-state p { margin-top: var(--space-4); color: var(--text-secondary); overflow-wrap: anywhere; }
+.empty-state .button { margin-top: var(--space-12); }
+
+/* ======================================================================
+ * 加载与进度
+ * ==================================================================== */
+.skeleton { --surface-radius: var(--radius-5); --surface-fill: var(--gradient-skeleton); display: block; flex: none; }
+.skeleton::after {
+  background-size: var(--skeleton-background-size);
+  animation: skeleton-shift var(--duration-loading) var(--ease-in-out) infinite;
+}
+.loading-caption { color: var(--text-secondary); font-size: var(--font-size-caption); }
+.spinner { animation: spin var(--duration-loading) linear infinite; }
+
+.progress {
+  position: relative; height: var(--progress-height); overflow: hidden;
+  border-radius: var(--radius-999); background: var(--surface-control);
+}
+.progress-fill {
+  height: 100%; border-radius: inherit; background: var(--text-secondary);
+  transition: width var(--duration-slow) var(--ease-standard);
+}
+.progress.paused .progress-fill { background: var(--text-faint); }
+.progress.indeterminate .progress-fill {
+  width: calc(var(--progress-indeterminate) * 100%);
+  animation: progress-travel var(--duration-loading) var(--ease-in-out) infinite;
+}
+
+/* ======================================================================
+ * 动效与可达性
+ * ==================================================================== */
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes rise-in { from { transform: translateY(var(--space-6)) scale(var(--scale-enter)); } }
+@keyframes view-in { from { opacity: 0; transform: translateY(var(--space-4)); } }
+@keyframes skeleton-shift { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+@keyframes progress-travel { from { transform: translateX(-100%); } to { transform: translateX(calc(100% / var(--progress-indeterminate))); } }
+@keyframes spin { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+/* 触控模式不缩小操作目标 */
+@media (pointer: coarse) {
+  :is(.button, .picker, .nav-item, .segment, .field) { min-height: var(--touch-target); }
+  .icon-button { min-width: var(--touch-target); min-height: var(--touch-target); }
+}

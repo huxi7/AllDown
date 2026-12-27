@@ -1,0 +1,230 @@
+/**
+ * [INPUT]: 依赖 api 的选目录命令与 errorMessage；依赖 contracts 的设置、浏览器、调度与工具类型；
+ *          依赖共享 Select、Notice、assets 的浅深色应用图标与 package.json 的版本。
+ *          应用身份只在本页顶部展示，标题栏保留页面名称。
+ * [OUTPUT]: 导出 SettingsPanel（memo）。提供可还原的设置草稿、并发上限、网站登录、工具状态。
+ * [POS]: 设置页视图。每组设置是一个圆角列表，名称与说明在左，控制在右。
+ *        草稿覆盖后端设置，提交成功后才成为默认配置。保存栏吸附在正文底部，
+ *        就地呈现未保存、保存中、已保存与失败；登录错误紧随登录输入。页面可见时 ⌘S 保存。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ */
+import { memo, useEffect, useRef, useState } from 'react';
+import {
+  ChevronRight, CircleAlert, CircleCheck, CircleX, FolderOpen, Globe, LoaderCircle, RefreshCw,
+} from 'lucide-react';
+import { api, errorMessage } from './api';
+import type { BrowserStatus, SchedulerStatus, Settings, ToolStatus } from './contracts';
+import { displayPath } from './format';
+import { Notice } from './Notice';
+import Select from './Select';
+import appIconDark from './assets/app-icon-dark.png';
+import appIconLight from './assets/app-icon-light.png';
+import { version } from '../package.json';
+
+type Busy = 'directory' | 'login' | 'refresh' | 'save';
+const SAVED_MS = 3000;
+const LOGIN_SITES = [
+  ['哔哩哔哩', 'www.bilibili.com'], ['抖音', 'www.douyin.com'], ['快手', 'www.kuaishou.com'],
+  ['小红书', 'www.xiaohongshu.com'], ['微信视频号 · 元宝', 'yuanbao.tencent.com'],
+  ['Pixiv', 'www.pixiv.net'], ['X', 'x.com'], ['Instagram', 'www.instagram.com'],
+  ['YouTube', 'www.youtube.com'], ['TikTok', 'www.tiktok.com'], ['微博', 'weibo.com'],
+  ['Vimeo', 'vimeo.com'], ['Facebook', 'www.facebook.com'], ['Twitch', 'www.twitch.tv'],
+  ['Niconico', 'www.nicovideo.jp'], ['Reddit', 'www.reddit.com'],
+];
+
+function SettingsPanel({ active, settings, tools, browser, scheduler, onSave, onLogin, onRefresh }: {
+  active: boolean;
+  settings: Settings; tools: ToolStatus[]; browser: BrowserStatus | null; scheduler: SchedulerStatus;
+  onSave: (settings: Settings) => Promise<void>; onLogin: (url: string) => Promise<void>; onRefresh: () => Promise<void>;
+}) {
+  const [changes, setChanges] = useState<Partial<Settings>>({});
+  const draft = { ...settings, ...changes };
+  const dirty = draft.output_directory !== settings.output_directory
+    || draft.auto_concurrency !== settings.auto_concurrency
+    || draft.max_concurrency !== settings.max_concurrency;
+  const [busy, setBusy] = useState<Busy | null>(null);
+  // 错误归属于触发它的位置：保存栏、登录输入，其余显示在页面顶部。
+  const [error, setError] = useState<{ scope: Busy; message: string } | null>(null);
+  const [saved, setSaved] = useState(false);
+  const [shopUrl, setShopUrl] = useState('');
+  const [site, setSite] = useState('');
+  const [opened, setOpened] = useState(false);
+  const loginUrl = site || shopUrl.trim();
+  const valid = !!draft.output_directory && Number.isInteger(draft.max_concurrency) && draft.max_concurrency >= 1 && draft.max_concurrency <= 8;
+
+  useEffect(() => {
+    if (!saved) return;
+    const timer = window.setTimeout(() => setSaved(false), SAVED_MS);
+    return () => window.clearTimeout(timer);
+  }, [saved]);
+
+  function change(next: Partial<Settings>) { setChanges((current) => ({ ...current, ...next })); setSaved(false); }
+  async function perform(scope: Busy, operation: () => Promise<void>) {
+    setBusy(scope); setError(null);
+    try { await operation(); } catch (reason) { setError({ scope, message: errorMessage(reason) }); } finally { setBusy(null); }
+  }
+  async function chooseDirectory() { const directory = await api.chooseDirectory(); if (directory) change({ output_directory: directory }); }
+  async function save() { await onSave(draft); setChanges({}); setSaved(true); }
+
+  // ---- ⌘S：只在设置页可见、草稿有效且空闲时保存 ----
+  const saveShortcut = useRef<() => void>(() => {});
+  useEffect(() => { saveShortcut.current = () => { if (dirty && valid && !busy) void perform('save', save); }; });
+  useEffect(() => {
+    if (!active) return;
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 's') return;
+      event.preventDefault();
+      saveShortcut.current();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [active]);
+
+  const browserLabel = browser?.running ? browser.message : browser?.installed ? 'Chrome 可用' : browser ? '需要安装 Chrome' : '正在检测';
+  const BrowserIcon = browser?.running || browser?.installed ? CircleCheck : CircleAlert;
+  const loginError = error?.scope === 'login' ? error.message : null;
+  const saveError = error?.scope === 'save' ? error.message : null;
+  const pageError = error && error.scope !== 'login' && error.scope !== 'save' ? error.message : null;
+
+  return <section className="settings-panel" aria-label="应用设置">
+    <header className="app-identity">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcSet={appIconDark} />
+        <img src={appIconLight} width={48} height={48} alt="" />
+      </picture>
+      <div className="app-identity-copy">
+        <h2>AllDown</h2>
+        <p>音视频、图文与课程下载器</p>
+      </div>
+      <span className="app-version">版本 {version}</span>
+    </header>
+    {pageError && <Notice onDismiss={() => setError(null)}>{pageError}</Notice>}
+
+    <h2 className="settings-group">下载</h2>
+    <div className="card settings-list">
+      <div className="setting-row">
+        <div className="setting-copy">
+          <div className="setting-name">保存位置</div>
+          <p className="setting-description">新导入默认保存到这里，单次导入可另选目录</p>
+        </div>
+        <div className="destination">
+          <FolderOpen aria-hidden="true" />
+          <span title={draft.output_directory}>{draft.output_directory ? displayPath(draft.output_directory) : '尚未选择'}</span>
+          <button type="button" className="button" title="选择保存目录" disabled={!!busy}
+            onClick={() => void perform('directory', chooseDirectory)}>{busy === 'directory' ? '选择中' : '更改'}</button>
+        </div>
+      </div>
+      <label className="setting-row">
+        <span className="setting-copy">
+          <span className="setting-name">自动调节并发</span>
+          <span className="setting-description">根据下载速度调整同时下载的任务数</span>
+        </span>
+        <span className="switch">
+          <input type="checkbox" role="switch" aria-label="自动调节并发" checked={draft.auto_concurrency} disabled={!!busy}
+            onChange={(event) => change({ auto_concurrency: event.target.checked })} /><span className="switch-track" />
+        </span>
+      </label>
+      <label className="setting-row">
+        <span className="setting-copy">
+          <span className="setting-name">{draft.auto_concurrency ? '最多同时下载' : '同时下载'}</span>
+          <span className="setting-description">{draft.auto_concurrency ? '自动调节不会超过此上限' : '始终按此数量同时下载'}</span>
+        </span>
+        <Select aria-label="最大任务并发" value={draft.max_concurrency} disabled={!!busy}
+          onChange={(event) => change({ max_concurrency: Number(event.target.value) })}>
+          {Array.from({ length: 8 }, (_, i) => <option key={i + 1} value={i + 1}>{i + 1} 个任务</option>)}
+        </Select>
+      </label>
+    </div>
+
+    <h2 className="settings-group">账号与登录</h2>
+    <div className="card settings-list">
+      <div className="setting-row">
+        <div className="setting-copy">
+          <div className="setting-name">网站登录</div>
+          <p className="setting-description">各网站使用 AllDown 专属的 Chrome 资料</p>
+        </div>
+        <span className="setting-status" role="status">
+          <BrowserIcon className={browser?.running || browser?.installed ? 'ready' : 'idle'} aria-hidden="true" />
+          <span title={browserLabel}>{browserLabel}</span>
+        </span>
+      </div>
+      <form className="setting-row stacked" onSubmit={(event) => {
+        event.preventDefault();
+        if (loginUrl && !busy && browser?.installed) void perform('login', async () => {
+          await onLogin(loginUrl); setOpened(true);
+        });
+      }}>
+        <div className="login-form">
+          <Select aria-label="登录网站" value={site} disabled={!!busy}
+            onChange={(event) => { setSite(event.target.value); if (loginError) setError(null); }}>
+            <option value="">小鹅通</option>
+            {LOGIN_SITES.map(([name, host]) => <option key={host} value={`https://${host}/`}>{name}</option>)}
+          </Select>
+          {!site && <div className="field" data-invalid={loginError ? true : undefined} data-disabled={busy ? true : undefined}>
+            <Globe aria-hidden="true" />
+            <label className="sr-only" htmlFor="shop-url">店铺或课程链接</label>
+            <input id="shop-url" className="field-input" placeholder="店铺或课程链接" value={shopUrl}
+              aria-invalid={loginError ? true : undefined} aria-describedby={loginError ? 'shop-url-error' : undefined}
+              onChange={(event) => { setShopUrl(event.target.value); if (loginError) setError(null); }}
+              spellCheck={false} autoCapitalize="off" autoComplete="off" disabled={!!busy} />
+          </div>}
+          <button type="submit" className="button secondary" disabled={!loginUrl || !!busy || !browser?.installed}>
+            {busy === 'login' && <LoaderCircle className="spinner" aria-hidden="true" />}打开登录
+          </button>
+        </div>
+        {opened && <div className="auth-actions">
+          <span className="setting-description">登录后关闭专属窗口，继续等待登录的任务。</span>
+          <button type="button" className="button" disabled={!!busy} onClick={() => void perform('login', async () => {
+            await api.resumeWaitingLogin(); setOpened(false); await onRefresh();
+          })}>完成登录</button>
+        </div>}
+        {loginError && <p className="field-error" id="shop-url-error" role="alert">{loginError}</p>}
+      </form>
+    </div>
+
+    <details className="tool-details">
+      <summary><ChevronRight aria-hidden="true" />下载工具</summary>
+      <div className="card settings-list">
+        <div className="setting-row">
+          <div className="setting-copy">
+            <div className="setting-name">当前运行</div>
+            <p className="setting-description">分片数由队列按总连接预算分配</p>
+          </div>
+          <span className="setting-status numeric">{scheduler.active_tasks} 个任务 · 每任务 {scheduler.fragment_concurrency} 路分片</span>
+        </div>
+        <div className="setting-row">
+          <div className="setting-copy"><div className="setting-name">工具状态</div></div>
+          <button type="button" className="icon-button" title="重新检测工具"
+            aria-label="重新检测工具" disabled={!!busy} onClick={() => void perform('refresh', onRefresh)}>
+            <RefreshCw size={14} className={busy === 'refresh' ? 'spinner' : ''} /></button>
+        </div>
+        {!tools.length && <div className="setting-row"><span className="setting-description">正在检测</span></div>}
+        {tools.map((tool) => <div className="setting-row" key={tool.name}>
+          <div className="setting-copy">
+            <div className="setting-name">{tool.name}</div>
+            {tool.message && <p className="setting-description">{tool.message}</p>}
+          </div>
+          <span className="setting-status">
+            {tool.available ? <CircleCheck className="ready" aria-hidden="true" /> : <CircleX className="missing" aria-hidden="true" />}
+            <span title={tool.version ?? undefined}>{tool.version || (tool.available ? '可用' : '不可用')}</span>
+          </span>
+        </div>)}
+      </div>
+    </details>
+
+    {(dirty || saved) && <div className="save-bar" role="region" aria-label="未保存的更改">
+      {saveError ? <span className="save-status error" role="alert"><CircleX aria-hidden="true" />{saveError}</span>
+        : dirty ? <span className="save-status" role="status"><CircleAlert aria-hidden="true" />有未保存的更改</span>
+          : <span className="save-status success" role="status"><CircleCheck aria-hidden="true" />设置已保存</span>}
+      {dirty && <>
+        <button type="button" className="button secondary" disabled={!!busy} onClick={() => { setChanges({}); setSaved(false); setError(null); }}>还原</button>
+        <button type="button" className="button primary" disabled={!valid || !!busy} onClick={() => void perform('save', save)}>
+          {busy === 'save' && <LoaderCircle className="spinner" aria-hidden="true" />}{busy === 'save' ? '保存中' : '保存更改'}
+          {busy !== 'save' && <kbd className="kbd" aria-hidden="true">⌘S</kbd>}
+        </button>
+      </>}
+    </div>}
+  </section>;
+}
+
+export default memo(SettingsPanel);

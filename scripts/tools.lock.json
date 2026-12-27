@@ -1,0 +1,24 @@
+{
+  "target": "aarch64-apple-darwin",
+  "assets": [
+    {
+      "name": "deno",
+      "version": "2.9.8",
+      "url": "https://github.com/denoland/deno/releases/download/v2.9.8/deno-aarch64-apple-darwin.zip",
+      "sha256": "9f0bf660393da2eaff044cdc7444cb08c73f235849b61d224d825a194ce7c98e",
+      "archive_member": "deno",
+      "license": "MIT and third-party notices",
+      "license_url": "https://raw.githubusercontent.com/denoland/deno/v2.9.8/LICENSE.md"
+    }
+  ],
+  "ffmpeg_build": {
+    "version": "8.0.1",
+    "source_url": "https://codeload.github.com/FFmpeg/FFmpeg/tar.gz/refs/tags/n8.0.1",
+    "source_sha256": "679aa13a19415d5ddab91e580084e3ab20c963c8240001e5cbb955a97bdd81b1",
+    "lame_version": "3.100",
+    "lame_static_path": "/opt/homebrew/opt/lame/lib/libmp3lame.a",
+    "lame_include": "/opt/homebrew/opt/lame/include",
+    "lame_static_sha256": "07ef65f21dc40b2760c42dabf51061ec38bdfd55bad0b52a721d2e8e2886f94b",
+    "license": "LGPL-2.1-or-later; LAME LGPL-2.0-or-later"
+  }
+}

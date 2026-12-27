@@ -1,0 +1,14 @@
+{
+  "library": "design-system-reference",
+  "location": "~/Desktop/DesignerSystemReference",
+  "upstream": "https://github.com/yetone/magpie/tree/c7810ea5cc5aec34d7efed2b2f776f4786fe5b63",
+  "commit": "c7810ea5cc5aec34d7efed2b2f776f4786fe5b63",
+  "retrieved": "2026-11-08",
+  "license": "MIT, third-party/licenses/Magpie-c7810ea-MIT.txt",
+  "files": {
+    "tokens.css": "cb0c30ea83ff042be9e61c94c583d02a2773cbaa8d00567317dd491c08fc7bcd"
+  },
+  "upstream_files": {
+    "tokens.json": "9e72d86d83d7ae7d4a8d24f25b04e80b06f894cecb4347d61ee7bd45bfe92bc0"
+  }
+}

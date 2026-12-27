@@ -1,0 +1,46 @@
+/**
+ * [INPUT]: 依赖 tokens.css 的语义变量；--squircle-mask 由 squircle.ts 生成。
+ * [OUTPUT]: 提供 AllDown 扩展 Token：连续曲率角形、macOS 窗口映射、侧栏流式宽度、开关、进度与提示尺寸。
+ * [POS]: design 模块的变量映射层，与 tokens.css 同级。组件只读取语义变量与本文件变量。
+ *        本文件每项均为 origin=extension，注释写明职责与来源。design.test 校验角形与引用完整性。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ */
+
+/* ---- 连续曲率角形 ----------------------------------------------------------
+ * 用户指定：全部圆角改用苹果连续曲率角，圆角半径仍取设计系统的职责值。
+ * 角形由 squircle.ts 生成，Figma 角平滑 0.6，与 SwiftUI .continuous 同类。
+ * 九切片：SVG 角区 27 像素对应半径 16，元素角区宽度 = 半径 × 27 / 16。 */
+:root {
+  --squircle-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='64' viewBox='0 0 64 64'%3E%3Cpath fill='black' d='M38.4 0c8.9608 0 13.4413 0 16.8638 1.7439a16 16 0 0 1 6.9923 6.9923c1.7439 3.4226 1.7439 7.903 1.7439 16.8638L64 38.4c0 8.9608 0 13.4413 -1.7439 16.8638a16 16 0 0 1 -6.9923 6.9923c-3.4226 1.7439 -7.903 1.7439 -16.8638 1.7439L25.6 64c-8.9608 0 -13.4413 0 -16.8638 -1.7439a16 16 0 0 1 -6.9923 -6.9923c-1.7439 -3.4226 -1.7439 -7.903 -1.7439 -16.8638L0 25.6c0 -8.9608 0 -13.4413 1.7439 -16.8638a16 16 0 0 1 6.9923 -6.9923c3.4226 -1.7439 7.903 -1.7439 16.8638 -1.7439Z'/%3E%3C/svg%3E");
+  --squircle-slice: 27;
+  --squircle-span: 1.6875;
+}
+
+/* ---- macOS 窗口映射 ---------------------------------------------------------
+ * 设计系统的顶栏为 46。macOS unified 标题栏为 52，红绿灯中心 y=26。
+ * 红绿灯 14 点宽，左缘 19、42、65，右缘 79。tauri.conf.json 固定这些位置。 */
+:root {
+  --window-header-height: 52px;
+  --window-min-width: 780px;          /* tauri.conf.json minWidth */
+  --titlebar-drag-inset: 90px;        /* 顶部拖动区避让红绿灯 */
+  --titlebar-drag-height: 16px;
+  /* 侧栏：859 以上 212，窗口最小宽度时 184，中间线性过渡。
+   * AllDown 曾因断点突变影响缩放手感，这里以连续宽度满足设计系统的两端取值。
+   * 斜率 0.3544 = (212 - 184) / (859 - 780)。 */
+  --sidebar-width-fluid: clamp(var(--sidebar-width-narrow),
+    calc(var(--sidebar-width-narrow) + (100vw - var(--window-min-width)) * 0.3544), var(--sidebar-width));
+}
+
+/* ---- 控件扩展 ---------------------------------------------------------------
+ * 设计系统没有开关与进度条。尺寸从分段控件与徽章推导。 */
+:root {
+  --switch-width: 30px;               /* 分段选项 22 高的胶囊比例 */
+  --switch-height: 18px;
+  --switch-knob: 14px;                /* 轨道内边距 2，与分段轨道一致 */
+  --progress-height: 3px;
+  --progress-indeterminate: .28;      /* 总量未知时行进段占轨道的比例 */
+  --opacity-hint: .72;                /* 主按钮内的快捷键提示 */
+  --catalog-max-height: 264px;        /* 资源列表约 6 行紧凑行 */
+  --toast-max-width: 520px;
+  --task-fact-width: 64px;            /* 资源时长与体积列的最小宽度 */
+}
