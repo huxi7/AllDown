@@ -67,6 +67,8 @@ fn item(base: &str, scenario: &str, id: &str) -> ResolvedItem {
         estimated_size_bytes: None,
         audio_bitrate_kbps: None,
         video_sizes: Default::default(),
+        video_heights: Default::default(),
+        locked_formats: Default::default(),
     }
 }
 fn output(root: &Path, mode: OutputMode) -> OutputSpec {

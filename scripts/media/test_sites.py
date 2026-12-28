@@ -1,5 +1,5 @@
 # [INPUT]: 依赖打包后的同版提取器、yt-dlp 与受控站点响应。
-# [OUTPUT]: 验证平台路由、选轨、混排帖刷新、失效附件、作者作品和目录翻页。
+# [OUTPUT]: 验证平台路由、选轨、受限画质、混排帖刷新、失效附件、作者作品和目录翻页。
 # [POS]: 站点适配器的离线验收。网络响应均由本文件提供。
 # [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 
@@ -9,6 +9,7 @@ from unittest import TestCase
 from unittest.mock import patch
 
 from yt_dlp import YoutubeDL
+from yt_dlp.extractor.bilibili import BiliBiliIE
 from yt_dlp.extractor.instagram import InstagramIE
 from yt_dlp.extractor.twitter import TwitterIE
 from yt_dlp.globals import plugin_dirs
@@ -159,6 +160,30 @@ class SitesTest(TestCase):
             self.assertNotIn('123', row['resource_id'].split(':'))
             self.assertEqual(sites.run(request(url, row['resource_id']))['error'], 'resource_unavailable')
             self.assertEqual(sites.run(request(url, row['resource_id']))['urls'], [page])
+
+    def test_connection_and_cookie_diagnostics_do_not_prompt_for_login(self):
+        for message, code in [('Connection timed out while loading cookies', 'network_error'),
+                              ('验证文件完整性失败', 'resource_unavailable'),
+                              ('HTTP Error 412: login required', 'rate_limited'),
+                              ('腾讯元宝的登录过期了', 'login_required'),
+                              ('Sign in to confirm your age', 'login_required')]:
+            with self.subTest(message=message):
+                self.assertEqual(sites._classify(Exception(message))['error'], code)
+
+    def test_only_single_video_receives_reported_bilibili_premium_formats(self):
+        query = request('https://www.bilibili.com/video/BVabcdefghij')
+        video = dict(id='BVabcdefghij', formats=[dict(vcodec='avc1', height=1080, url='https://cdn.example/v')])
+        play = dict(support_formats=[dict(quality=120, new_description='4K'),
+                                     dict(quality=112, new_description='1080P 高码率'),
+                                     dict(quality=80, new_description='1080P')])
+        with YoutubeDL(sites._options(query), auto_init=False) as ydl:
+            BiliBiliIE(ydl)._check_missing_formats(play, [dict(quality=80)])
+            row = sites._map(ydl, query, video)['items'][0]
+            self.assertEqual(row['locked_formats'], ['4K', '1080P 高码率'])
+            playlist = sites._map(ydl, query, dict(entries=[video]))
+            self.assertNotIn('locked_formats', playlist['items'][0])
+        with YoutubeDL(sites._options(query), auto_init=False) as other:
+            self.assertNotIn('locked_formats', sites._map(other, query, video)['items'][0])
 
     def test_bilibili_paging_and_multi_part_identity(self):
         url = 'https://space.bilibili.com/88/upload/opus'

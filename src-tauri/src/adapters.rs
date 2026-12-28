@@ -1,5 +1,5 @@
 // [INPUT]: 受监督的内嵌 yt-dlp、Chrome 站点会话、公开分享页。
-// [OUTPUT]: 站点目录、执行期媒体描述和公开预览。
+// [OUTPUT]: 站点目录、画质权限、执行期媒体描述和公开预览。
 // [POS]: 适配进程与 Rust 契约的唯一转换层。会话只走标准输入。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 use crate::{
@@ -228,8 +228,7 @@ pub(crate) fn catalog(
                 .ok_or_else(invalid)
         };
         let kind = field("kind")?;
-        let (estimated_size_bytes, audio_bitrate_kbps, video_sizes) =
-            generic::media_estimates(&row["metadata"]);
+        let estimates = generic::media_estimates(&row["metadata"]);
         let item = ResolvedItem {
             platform: platform.into(),
             shop_id: None,
@@ -242,11 +241,17 @@ pub(crate) fn catalog(
             kind,
             unavailable_reason: None,
             duration_seconds: row["duration_seconds"].as_f64().filter(|d| *d > 0.),
-            estimated_size_bytes: row["estimated_size_bytes"]
-                .as_u64()
-                .or(estimated_size_bytes),
-            audio_bitrate_kbps,
-            video_sizes,
+            estimated_size_bytes: row["estimated_size_bytes"].as_u64().or(estimates.size),
+            audio_bitrate_kbps: estimates.audio_bitrate,
+            video_sizes: estimates.video_sizes,
+            video_heights: estimates.video_heights,
+            locked_formats: row["locked_formats"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .map(String::from)
+                .collect(),
         };
         links::validate_item_url(&item)?;
         items.push(item);

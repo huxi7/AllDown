@@ -6,7 +6,7 @@ AllDown 的视觉底座。数值来自 Magpie 设计参考库，角形改用苹�
 
 成员清单
 tokens.css: 上游 design-system-reference 的编译产物，逐字复制，禁止修改；摘要记录于 source.json。
-extensions.css: 扩展 Token，均为 origin=extension；连续曲率蒙版、macOS 窗口映射、流式侧栏、开关与进度尺寸。
+extensions.css: 扩展 Token，均为 origin=extension；连续曲率蒙版、macOS 窗口映射、流式侧栏、链接输入、开关与进度尺寸。
 components.css: 连续曲率表面机制与原子组件，覆盖 default、hover、focus-visible、active、disabled 五态。
 squircle.ts: 连续曲率角形生成器，Figma 角平滑 0.6；只供测试核对，运行期不导入。
 source.json: 上游位置、固定提交、许可与 tokens.css 摘要。

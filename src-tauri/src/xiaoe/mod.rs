@@ -68,7 +68,9 @@ pub async fn resolve_catalog(
                     .filter(|duration| duration.is_finite() && *duration > 0.0),
                 estimated_size_bytes: None,
                 audio_bitrate_kbps: None,
-                video_sizes: BTreeMap::new(),
+                video_sizes: Default::default(),
+                video_heights: Default::default(),
+                locked_formats: Default::default(),
             }
         })
         .collect::<Vec<_>>();

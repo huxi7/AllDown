@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 serde 的跨进程序列化与 async_trait 的异步接口。
 // [OUTPUT]: 提供目录导航判定、持久任务和临时媒体来源 Delivery。
-// [POS]: 应用边界。队列保存输出质量，目录保存无凭证大小预估。
+// [POS]: 应用边界。队列保存输出质量，目录保存体积、画质与受限档位。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 
 use serde::{Deserialize, Serialize};
@@ -73,6 +73,10 @@ pub struct ResolvedItem {
     pub audio_bitrate_kbps: Option<f64>,
     #[serde(default)]
     pub video_sizes: BTreeMap<String, u64>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub video_heights: BTreeMap<String, u64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub locked_formats: Vec<String>,
 }
 
 pub fn is_navigation(kind: &str) -> bool {
@@ -229,5 +233,7 @@ mod tests {
         assert_eq!(item.estimated_size_bytes, None);
         assert_eq!(item.audio_bitrate_kbps, None);
         assert!(item.video_sizes.is_empty());
+        assert!(item.video_heights.is_empty());
+        assert!(item.locked_formats.is_empty());
     }
 }

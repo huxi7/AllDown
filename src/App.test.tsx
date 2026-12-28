@@ -39,9 +39,10 @@ it('导入和设置草稿跨页面保留，隐藏字段退出键盘访问范围'
   await user.click(screen.getByRole('button', { name: '设置' }));
   expect(screen.queryByRole('textbox', { name: '资源链接' })).not.toBeInTheDocument();
   await user.selectOptions(screen.getByRole('combobox', { name: '最大任务并发' }), '6');
+  await user.click(screen.getByText('网站登录（可选）'));
   await user.type(screen.getByRole('textbox', { name: '店铺或课程链接' }), 'https://example.com/shop');
   const navigation = within(screen.getByRole('navigation', { name: '主导航' }));
-  await user.click(navigation.getByRole('button', { name: '下载' }));
+  await user.click(navigation.getByRole('button', { name: '新建下载' }));
   expect(screen.getByRole('textbox', { name: '资源链接' })).toHaveValue('https://example.com/course');
   await user.click(screen.getByRole('button', { name: '设置' }));
   expect(screen.getByRole('combobox', { name: '最大任务并发' })).toHaveValue('6');
@@ -104,6 +105,8 @@ it('统一链接输入不要求预选平台，设置只提供有用的网站登�
   const user = userEvent.setup();
   render(<App />);
   await user.click(screen.getByRole('button', { name: '设置' }));
+  expect(screen.getByText('网站登录（可选）').closest('details')).not.toHaveAttribute('open');
+  await user.click(screen.getByText('网站登录（可选）'));
   await user.selectOptions(screen.getByRole('combobox', { name: '登录网站' }), 'https://www.bilibili.com/');
   await user.click(screen.getByRole('button', { name: '打开登录' }));
   expect(api.openLogin).toHaveBeenCalledWith('https://www.bilibili.com/');
@@ -111,7 +114,7 @@ it('统一链接输入不要求预选平台，设置只提供有用的网站登�
   await user.selectOptions(screen.getByRole('combobox', { name: '登录网站' }), 'https://www.pixiv.net/');
   expect(screen.queryByRole('button', { name: '完成登录' })).not.toBeInTheDocument();
   expect(screen.queryByText('Telegram')).not.toBeInTheDocument();
-  await user.click(screen.getByRole('button', { name: '下载' }));
+  await user.click(screen.getByRole('button', { name: '新建下载' }));
   const form = within(screen.getByRole('region', { name: '导入资源' }));
   expect(form.queryByRole('combobox')).not.toBeInTheDocument();
   expect(form.getByRole('textbox', { name: '资源链接' })).toBeVisible();
@@ -149,8 +152,10 @@ it('解析按钮失焦后可用 ⌘↩ 入队，设置页快捷键不会触发�
   await user.click(screen.getByRole('button', { name: '设置' }));
   await user.keyboard('{Meta>}{Enter}{/Meta}');
   expect(api.createTasks).not.toHaveBeenCalled();
-  await user.click(screen.getByRole('button', { name: '下载' }));
+  await user.click(screen.getByRole('button', { name: '新建下载' }));
   await user.keyboard('{Meta>}{Enter}{/Meta}');
   expect(api.createTasks).toHaveBeenCalledOnce();
   expect(await screen.findByText('已加入 1 个下载任务')).toBeVisible();
+  expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('下载任务');
+  expect(screen.queryByRole('textbox', { name: '资源链接' })).not.toBeInTheDocument();
 });

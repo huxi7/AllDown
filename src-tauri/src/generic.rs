@@ -1,11 +1,11 @@
 // [INPUT]: 依赖打包 yt-dlp 与统一进程执行器。
-// [OUTPUT]: 将通用媒体转为稳定目录，保留时长、质量大小预估与失败证据。
+// [OUTPUT]: 将通用媒体转为稳定目录，保留时长、各档高度与体积预估与失败证据。
 // [POS]: 通用适配器，逐层核对目录边界并隔离同名来源身份。预估复刻执行期选轨。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 use crate::{engine::process, models::*, resolver::validate_url, tools::Tools};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::time::Duration;
+use std::{collections::BTreeMap, time::Duration};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
@@ -190,7 +190,7 @@ fn catalog_from_metadata(metadata: &Value, request: &ResolveRequest) -> AppResul
             None
         };
         let resource_id = resource_identity(&platform, entry, &source_url)?;
-        let (estimated_size_bytes, audio_bitrate_kbps, video_sizes) = media_estimates(entry);
+        let estimates = media_estimates(entry);
         items.push(ResolvedItem {
             platform,
             shop_id: None,
@@ -211,9 +211,11 @@ fn catalog_from_metadata(metadata: &Value, request: &ResolveRequest) -> AppResul
             duration_seconds: entry["duration"]
                 .as_f64()
                 .filter(|seconds| seconds.is_finite() && *seconds > 0.0),
-            estimated_size_bytes,
-            audio_bitrate_kbps,
-            video_sizes,
+            estimated_size_bytes: estimates.size,
+            audio_bitrate_kbps: estimates.audio_bitrate,
+            video_sizes: estimates.video_sizes,
+            video_heights: estimates.video_heights,
+            locked_formats: Vec::new(),
         });
     }
     if items.is_empty() {
@@ -280,15 +282,17 @@ fn pick(formats: &[Value], track: Track, cap: Option<f64>) -> Option<&Value> {
     }
 }
 
-pub(crate) fn media_estimates(
-    entry: &Value,
-) -> (
-    Option<u64>,
-    Option<f64>,
-    std::collections::BTreeMap<String, u64>,
-) {
+pub(crate) struct MediaEstimates {
+    pub size: Option<u64>,
+    pub audio_bitrate: Option<f64>,
+    pub video_sizes: BTreeMap<String, u64>,
+    pub video_heights: BTreeMap<String, u64>,
+}
+
+pub(crate) fn media_estimates(entry: &Value) -> MediaEstimates {
     let duration = entry["duration"].as_f64();
-    let mut video_sizes = std::collections::BTreeMap::new();
+    let mut video_sizes = BTreeMap::new();
+    let mut video_heights = BTreeMap::new();
     let formats = entry["formats"]
         .as_array()
         .cloned()
@@ -308,12 +312,26 @@ pub(crate) fn media_estimates(
     for quality in ["best", "1080", "720", "480"] {
         let cap = quality.parse::<f64>().ok();
         // 视频模式执行 bv[height<=?N]+ba/b[height<=?N]。
-        let bytes = match (pick(&formats, Track::Video, cap), audio) {
-            (Some(video), Some(audio)) => size(video)
-                .zip(size(audio))
-                .map(|(video, audio)| video.saturating_add(audio)),
-            _ => pick(&formats, Track::Muxed, cap).and_then(size),
+        let (video, bytes) = match (pick(&formats, Track::Video, cap), audio) {
+            (Some(video), Some(audio)) => (
+                video,
+                size(video)
+                    .zip(size(audio))
+                    .map(|(video, audio)| video.saturating_add(audio)),
+            ),
+            _ => {
+                let Some(muxed) = pick(&formats, Track::Muxed, cap) else {
+                    continue;
+                };
+                (muxed, size(muxed))
+            }
         };
+        if let Some(height) = video["height"]
+            .as_u64()
+            .filter(|h| *h > 0 && carries(video, "vcodec"))
+        {
+            video_heights.insert(quality.into(), height);
+        }
         if let Some(bytes) = bytes.filter(|bytes| *bytes > 0) {
             video_sizes.insert(quality.into(), bytes);
         }
@@ -323,7 +341,12 @@ pub(crate) fn media_estimates(
         .copied()
         .or_else(|| size(entry))
         .or_else(|| audio_output.and_then(size));
-    (estimated, audio_bitrate, video_sizes)
+    MediaEstimates {
+        size: estimated,
+        audio_bitrate,
+        video_sizes,
+        video_heights,
+    }
 }
 
 fn resource_identity(platform: &str, entry: &Value, source_url: &str) -> AppResult<String> {
@@ -402,11 +425,26 @@ mod tests {
             {"vcodec":"h264","acodec":"aac","height":720,"filesize":600},
             {"vcodec":"h264","acodec":"none","height":1080,"filesize":1000}
         ]});
-        let (size, bitrate, sizes) = media_estimates(&metadata);
-        assert_eq!(size, Some(1100));
-        assert_eq!(bitrate, Some(128.0));
-        assert_eq!(sizes["720"], 600);
-        assert!(!sizes.contains_key("480"));
+        let estimates = media_estimates(&metadata);
+        assert_eq!(estimates.size, Some(1100));
+        assert_eq!(estimates.audio_bitrate, Some(128.0));
+        assert_eq!(estimates.video_sizes["720"], 600);
+        assert!(!estimates.video_sizes.contains_key("480"));
+    }
+
+    #[test]
+    fn height_follows_selected_track_even_when_size_is_unknown() {
+        let metadata = json!({"formats":[
+            {"vcodec":"none","acodec":"aac"},
+            {"vcodec":"h264","acodec":"aac","height":360},
+            {"vcodec":"av01","acodec":"none","height":900}
+        ]});
+        let estimates = media_estimates(&metadata);
+        assert!(estimates.video_sizes.is_empty());
+        assert_eq!(estimates.video_heights["best"], 900);
+        assert_eq!(estimates.video_heights["1080"], 900);
+        assert_eq!(estimates.video_heights["720"], 360);
+        assert_eq!(estimates.video_heights["480"], 360);
     }
 
     #[test]
@@ -418,10 +456,10 @@ mod tests {
             {"format_id":"100024","vcodec":"av01","acodec":"none","height":720,"tbr":290},
             {"format_id":"100026","vcodec":"av01","acodec":"none","height":1080,"tbr":600}
         ]});
-        let (_, bitrate, sizes) = media_estimates(&metadata);
-        assert_eq!(sizes["best"], (600 + 200) * 1000 / 8 * 200);
-        assert_eq!(sizes["720"], (290 + 200) * 1000 / 8 * 200);
-        assert_eq!(bitrate, Some(200.0));
+        let estimates = media_estimates(&metadata);
+        assert_eq!(estimates.video_sizes["best"], (600 + 200) * 1000 / 8 * 200);
+        assert_eq!(estimates.video_sizes["720"], (290 + 200) * 1000 / 8 * 200);
+        assert_eq!(estimates.audio_bitrate, Some(200.0));
     }
 
     #[test]
@@ -430,10 +468,10 @@ mod tests {
             {"vcodec":"none","acodec":"mp3","abr":128,"tbr":128},
             {"vcodec":"none","acodec":"opus","abr":160,"filesize":3000}
         ]});
-        let (size, bitrate, sizes) = media_estimates(&metadata);
-        assert_eq!(size, Some(3000));
-        assert_eq!(bitrate, Some(160.0));
-        assert_eq!(sizes["480"], 3000);
+        let estimates = media_estimates(&metadata);
+        assert_eq!(estimates.size, Some(3000));
+        assert_eq!(estimates.audio_bitrate, Some(160.0));
+        assert_eq!(estimates.video_sizes["480"], 3000);
     }
 
     #[test]
@@ -441,9 +479,9 @@ mod tests {
         let metadata = json!({"duration":10, "formats":[
             {"vcodec":"h264","acodec":"aac","height":360,"tbr":900}
         ]});
-        let (_, bitrate, sizes) = media_estimates(&metadata);
-        assert_eq!(bitrate, None);
-        assert_eq!(sizes["best"], 900 * 1000 / 8 * 10);
+        let estimates = media_estimates(&metadata);
+        assert_eq!(estimates.audio_bitrate, None);
+        assert_eq!(estimates.video_sizes["best"], 900 * 1000 / 8 * 10);
     }
 
     #[test]

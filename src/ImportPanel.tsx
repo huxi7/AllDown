@@ -1,21 +1,22 @@
 /**
  * [INPUT]: 依赖 api 的解析、建任务与选目录命令；依赖 estimates 的预估规则、format 的格式函数；
- *          依赖 media 的原件和导航判定、Select、Segmented 与 Notice。
+ *          依赖 AppIcon、media 的原件和导航判定、Select、Segmented 与 Notice。
  * [OUTPUT]: 导出 ImportPanel。提供批量展开图文、目录导航、筛选选择、逐类输出与大小预估。
- * [POS]: 下载页唯一导入入口。分享文案独立于导航目标，图集与混合列表复用选择状态。
+ * [POS]: 新建下载页的输入框与结果目录。分享文案独立于导航目标，图集与混合列表复用选择状态。
  *        主动作随选择切换为解析链接、展开所选图文或加入队列。
  *        解析可取消：编辑链接、Esc 或取消按钮都会丢弃迟到结果；解析期间显示保留行结构的骨架。
  *        全选只作用于可见条目，隐藏选择可单独移除。下载页响应 Esc 与 ⌘↩。
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
 import { memo, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import { ArrowLeft, ArrowRight, Download, FolderOpen, Headphones, Images, Link2, LoaderCircle, Search, Video, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ArrowUp, Download, FolderOpen, Headphones, Images, LockKeyhole, LoaderCircle, Search, Video, X } from 'lucide-react';
 import { api, errorMessage, loginTarget } from './api';
 import type { CatalogResult, OutputMode, ResolvedItem } from './contracts';
 import { bytes, clock, displayPath, duration, platformLabel } from './format';
 import { estimateDownloadSeconds, estimateSize, estimateTotal } from './estimates';
 import { expandedCatalog, isNavigation, isOriginal, isPublicPreview, mediaKind, selectable } from './media';
 import { Notice } from './Notice';
+import AppIcon from './AppIcon';
 import Segmented from './Segmented';
 import Select from './Select';
 
@@ -24,7 +25,7 @@ interface ImportPanelProps {
   connected: boolean;
   throughput?: number;
   inputRef?: RefObject<HTMLTextAreaElement | null>;
-  onCreated: (added: number, existing: number) => Promise<void>;
+  onCreated: (added: number, existing: number, atRoot: boolean) => Promise<void>;
   onLogin: (url: string) => Promise<void>;
 }
 const AUDIO_QUALITIES = [
@@ -36,7 +37,8 @@ const AUDIO_QUALITIES = [
   ['320', '最高 · 320 kbps'],
 ];
 const SEARCH_THRESHOLD = 8;
-const MAX_INPUT_ROWS = 3;
+const MAX_INPUT_ROWS = 5;
+const VIDEO_OPTIONS = [['best', '最佳可用'], ['1080', '最高 1080p'], ['720', '最高 720p'], ['480', '最高 480p']] as const;
 const HISTORY_LIMIT = 8;
 const MAX_POSTS = 32;
 const MAX_TASKS = 1000;
@@ -64,6 +66,7 @@ function ImportPanel({ defaultDirectory, connected, throughput = 0, inputRef: ex
   const [catalog, setCatalog] = useState<CatalogResult | null>(null);
   const [selected, setSelected] = useState<ReadonlySet<number>>(() => new Set());
   const [mode, setMode] = useState<'video' | 'audio'>('video');
+  const [audioOnly, setAudioOnly] = useState(false);
   const [quality, setQuality] = useState('best');
   const [audioFormat, setAudioFormat] = useState('original');
   const [audioQuality, setAudioQuality] = useState('original');
@@ -157,6 +160,9 @@ function ImportPanel({ defaultDirectory, connected, throughput = 0, inputRef: ex
   }
 
   function changeUrl(next: string) {
+    if (catalog || location || !next) {
+      directoryCustomized.current = false; setDirectory(defaultDirectory); setAudioOnly(false);
+    }
     invalidateRequest();
     setHistory([]);
     setUrl(next); setCatalog(null); setSelected(new Set()); setError(null); setLogin(null); setBrowserOpened(false);
@@ -176,7 +182,6 @@ function ImportPanel({ defaultDirectory, connected, throughput = 0, inputRef: ex
   async function resolve(sourceUrl = location?.target ?? url.trim(), retained = location?.retained ?? []) {
     if (!sourceUrl || resolving || creating || !connected) return;
     const sequence = ++requestSequence.current;
-    if (!retained.length) { directoryCustomized.current = false; setDirectory(defaultDirectory); }
     setResolving(true); setCatalog(null); setSelected(new Set());
     setSearch(''); setKind(''); setError(null); setLogin(null); setBrowserOpened(false);
     anchor.current = null;
@@ -187,7 +192,7 @@ function ImportPanel({ defaultDirectory, connected, throughput = 0, inputRef: ex
       const result = expandedCatalog(response, retained);
       setCatalog(result);
       if (!retained.length) {
-        setMode('video'); setQuality('best'); setAudioFormat('original'); setAudioQuality('original');
+        setMode(audioOnly ? 'audio' : 'video'); setQuality('best'); setAudioFormat('original'); setAudioQuality('original');
       }
       setSelected(new Set(result.items.flatMap((item, index) =>
         selectable(item) && (index < retained.length || item.kind !== 'text') ? [index] : [])));
@@ -269,13 +274,13 @@ function ImportPanel({ defaultDirectory, connected, throughput = 0, inputRef: ex
       const added = await api.createTasks(selectedItems, { ...output, directory });
       if (history.length) goBack();
       else changeUrl('');
-      await onCreated(added, selectedItems.length - added);
+      await onCreated(added, selectedItems.length - added, !history.length);
       inputRef.current?.focus();
     } catch (reason) { setError(errorMessage(reason)); }
     finally { setCreating(false); }
   }
 
-  async function browserLogin() {
+  async function browserLogin(source?: string) {
     setLoggingIn(true);
     const sequence = requestSequence.current;
     try {
@@ -283,7 +288,7 @@ function ImportPanel({ defaultDirectory, connected, throughput = 0, inputRef: ex
         await api.resumeWaitingLogin();
         if (sequence === requestSequence.current) await resolve();
       } else {
-        await onLogin(location?.target ?? url.trim());
+        await onLogin(source ?? location?.target ?? url.trim());
         if (sequence === requestSequence.current) setBrowserOpened(true);
       }
     }
@@ -328,13 +333,22 @@ function ImportPanel({ defaultDirectory, connected, throughput = 0, inputRef: ex
   const back = location && <button type="button" className="icon-button" aria-label="返回上级目录"
     title={location.catalog.title || '返回上级目录'} disabled={creating} onClick={goBack}><ArrowLeft size={14} /></button>;
 
+  const composing = !catalog && !location && !resolving;
+  const video = configurable.length === 1 && configurable[0].kind === 'video' ? configurable[0] : null;
+  const single = catalog?.items.length === 1 && !catalog.parent_url && video && !course ? video : null;
+  const locked = video?.locked_formats?.join('、');
+  const heights = video?.video_heights;
+  const videoOptions = VIDEO_OPTIONS.filter(([key], index) => key === quality || !heights?.best ||
+    (heights[key] && !VIDEO_OPTIONS.slice(0, index).some(([prior]) => heights[prior] === heights[key])));
+
   return (
-    <section className="card import-card" aria-label="导入资源" aria-busy={resolving || creating}>
-      <form className="url-form" onSubmit={(event) => { event.preventDefault(); resolveInput(); }}>
-        <div className="field" data-disabled={creating || undefined}>
-          <Link2 aria-hidden="true" />
+    <section className={composing ? 'import-card composing' : 'import-card'} aria-label="导入资源" aria-busy={resolving || creating}>
+      {composing && <div className="import-brand"><AppIcon /><h2>AllDown</h2></div>}
+      <form className="card url-form" onSubmit={(event) => { event.preventDefault(); resolveInput(); }}>
+        <div className="composer-input">
           <textarea ref={inputRef} className="field-input" aria-label="资源链接" placeholder="粘贴链接、分享文案或 BV 号"
-            rows={Math.min(MAX_INPUT_ROWS, url.split('\n').length)} wrap="off"
+            rows={composing ? Math.max(3, Math.min(MAX_INPUT_ROWS, url.split('\n').length)) : 1}
+            wrap={composing ? 'soft' : 'off'}
             value={url} onChange={(event) => changeUrl(event.target.value)} disabled={creating}
             onKeyDown={(event) => {
               if (event.nativeEvent.isComposing) return;
@@ -347,13 +361,23 @@ function ImportPanel({ defaultDirectory, connected, throughput = 0, inputRef: ex
           {!!url && !resolving && <button type="button" className="icon-button" aria-label="清空链接" disabled={creating}
             onClick={() => { changeUrl(''); inputRef.current?.focus(); }}><X size={14} /></button>}
         </div>
+        {composing && <div className="composer-actions">
+          <button type="button" className="button composer-directory" title={directory || '选择保存位置'}
+            aria-label="选择保存位置" disabled={choosingDirectory || creating} onClick={() => void chooseDirectory()}>
+            <FolderOpen aria-hidden="true" /><span>{choosingDirectory ? '选择中' : displayPath(directory) || '保存位置'}</span>
+          </button>
+          <button type="button" className="button audio-toggle" aria-pressed={audioOnly}
+            title="从视频提取音频，图文仍保存原件" onClick={() => setAudioOnly(!audioOnly)}>
+            <Headphones aria-hidden="true" />仅音频
+          </button>
+        </div>}
         {resolving
           ? <button type="button" className="button secondary" aria-label="取消解析" onClick={cancelResolve}>
             <LoaderCircle className="spinner" aria-hidden="true" />取消
           </button>
-          : <button type="submit" className={catalog || login ? 'button secondary' : 'button primary'}
-            disabled={!ready || !url.trim()}>
-            <ArrowRight aria-hidden="true" />解析链接
+          : <button type="submit" className={composing ? 'button primary send' : 'button'}
+            aria-label="解析链接" title="解析链接（↩）" disabled={!ready || !url.trim()}>
+            {composing ? <ArrowUp aria-hidden="true" strokeWidth={2.3} /> : '重新解析'}
           </button>}
       </form>
       {!catalog && !resolving && !error && !location && <div className="import-hint">
@@ -378,12 +402,19 @@ function ImportPanel({ defaultDirectory, connected, throughput = 0, inputRef: ex
             </button>
           </div>}
         </Notice>}
-      {catalog && <div className="catalog">
-        <div className="catalog-header">
+      {catalog && <div className="card catalog">
+        {single ? <div className="catalog-header single">
+          {back}
+          <span className="badge"><Video aria-hidden="true" /></span>
+          <div className="catalog-heading">
+            <h2 title={single.title}>{single.title}</h2>
+            <span className="catalog-count">{[platformLabel(single.platform), single.chapter, clock(single.duration_seconds)].filter(Boolean).join(' · ')}</span>
+          </div>
+        </div> : <div className="catalog-header">
           {back}
           <div className="catalog-heading">
             <h2 title={catalog.title || undefined}>{catalog.title || '资源'}</h2>
-            <span className="catalog-count">{catalog.items.filter((entry) => entry.kind !== 'collection').length || catalog.items.length} 项{unavailableCount > 0
+            <span className="catalog-count">{!mixedSources && catalog.items.length > 0 && `${platformLabel(catalog.items[0].platform)} · `}{catalog.items.filter((entry) => entry.kind !== 'collection').length || catalog.items.length} 项{unavailableCount > 0
               ? ` · ${unavailableCount} 项不可下载` : ''}</span>
           </div>
           <div className="catalog-tools">
@@ -404,7 +435,7 @@ function ImportPanel({ defaultDirectory, connected, throughput = 0, inputRef: ex
               {allVisibleSelected ? searching ? '取消选择结果' : '取消全选' : searching ? '选择全部结果' : '全选'}
             </button>}
           </div>
-        </div>
+        </div>}
         {catalog.parent_url && <div className="parent-course">
           <span title={catalog.parent_title ?? undefined}>{catalog.parent_title || (course ? '所属课程' : '上级目录')}</span>
           <button type="button" className="button" disabled={!ready} onClick={() => {
@@ -415,7 +446,7 @@ function ImportPanel({ defaultDirectory, connected, throughput = 0, inputRef: ex
           {catalog.reasons.join(' ') || '目录尚未完整读取。'}
         </Notice>}
         {!catalog.items.length && <Notice kind="warning">没有找到可下载的媒体。</Notice>}
-        {catalog.items.length > 0 && <div ref={listRef} className={imageGrid ? 'catalog-list thumbnail-grid' : 'catalog-list'} aria-label="资源列表">
+        {!single && catalog.items.length > 0 && <div ref={listRef} className={imageGrid ? 'catalog-list thumbnail-grid' : 'catalog-list'} aria-label="资源列表">
           {filteredItems.map(({ item, index }) => item.kind === 'post'
             ? <div key={index} className={selected.has(index) ? 'catalog-item checked' : 'catalog-item'}>
               <label className="post-choice" onClick={(event) => notePointer(event.shiftKey)}>
@@ -462,8 +493,14 @@ function ImportPanel({ defaultDirectory, connected, throughput = 0, inputRef: ex
             </fieldset>}
             {effectiveMode === 'original' ? null : effectiveMode === 'video' ? <label className="config-row">画质
               <Select aria-label="视频画质" value={quality} onChange={(event) => setQuality(event.target.value)} disabled={creating}>
-                <option value="best">原始画质</option><option value="1080">最高 1080p</option>
-                <option value="720">最高 720p</option><option value="480">最高 480p</option>
+                {videoOptions.map(([key, label]) => {
+                  const height = heights?.[key];
+                  const size = video?.video_sizes?.[key];
+                  return <option key={key} value={key}>
+                    {height ? `${height}p${key === 'best' ? ' · 最佳' : ''}` : label}{size ? ` · 约 ${bytes(size)}` : ''}
+                  </option>;
+                })}
+                {locked && <option disabled value="locked">{locked} · 需大会员</option>}
               </Select>
             </label> : <>
               <label className="config-row">格式
@@ -478,6 +515,11 @@ function ImportPanel({ defaultDirectory, connected, throughput = 0, inputRef: ex
                   </Select>}
               </label>
             </>}
+            {effectiveMode === 'video' && locked && video && <div className="config-row locked-quality">
+              <LockKeyhole aria-hidden="true" /><span>{locked} 需哔哩哔哩大会员</span>
+              <button type="button" className="button" disabled={!ready}
+                onClick={() => void browserLogin(video.source_url)}>{browserOpened ? '已登录，重新解析' : '登录哔哩哔哩'}</button>
+            </div>}
             <div className="config-row"><span>保存到</span><div className="destination">
               <FolderOpen aria-hidden="true" /><span title={directory}>{directory ? displayPath(directory) : '请选择目录'}</span>
               <button type="button" className="button" onClick={() => void chooseDirectory()} disabled={choosingDirectory || creating}>
@@ -494,7 +536,7 @@ function ImportPanel({ defaultDirectory, connected, throughput = 0, inputRef: ex
           {estimate.assumed && selectedItems.length > 0 && <p className="estimate-note">原音轨码率未提供，大小按 128 kbps 估算。</p>}
           <div className="catalog-footer">
             <div className="selection-hint" aria-live="polite">
-              <span className="selection-count">已选 {selectedItems.length} 项</span>
+              {!single && <span className="selection-count">已选 {selectedItems.length} 项</span>}
               {selectedItems.length > MAX_TASKS && <span>每批最多加入 {MAX_TASKS} 项</span>}
               {hiddenSelection}
               {estimate.size !== null && <span>约 {bytes(estimate.size)}{estimate.unknown ? ` + ${estimate.unknown} 项大小未知` : ''}</span>}

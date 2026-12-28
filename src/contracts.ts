@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 对应 Rust models.rs 的 IPC 序列化契约。
- * [OUTPUT]: 导出解析、输出选择、队列、设置、网站登录与错误类型。
+ * [OUTPUT]: 导出解析、画质与权限、输出选择、队列、设置、网站登录与错误类型。
  * [POS]: 前端唯一业务类型入口，状态由 Rust 快照提供。
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
@@ -12,6 +12,7 @@ export interface ResolvedItem {
   chapter: string | null; position: number; source_url: string; kind: string;
   available: boolean; unavailable_reason: string | null; duration_seconds: number | null;
   estimated_size_bytes?: number | null; audio_bitrate_kbps?: number | null; video_sizes?: Record<string, number>;
+  video_heights?: Record<string, number>; locked_formats?: string[];
 }
 export interface ResolveRequest { url: string; session_ref: string | null; request_id: string }
 export interface CatalogResult { request_id: string; title: string; items: ResolvedItem[]; completeness: 'complete' | 'partial' | 'unknown'; reasons: string[]; parent_url?: string | null; parent_title?: string | null }

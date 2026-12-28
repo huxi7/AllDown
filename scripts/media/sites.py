@@ -1,6 +1,6 @@
 # [INPUT]: 依赖 yt-dlp 的 X 与微博提取器、link-downloader 和 sites_collections。
 # [OUTPUT]: run 区分目录、待解析作品与媒体，执行时按作品身份返回单项下载描述。
-# [POS]: 站点适配入口。目录和执行共用作品拆分与原画排序。
+# [POS]: 站点适配入口。目录与执行共用选轨，单视频目录附带 B 站受限画质。
 # [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 
 import hashlib
@@ -26,6 +26,21 @@ ESTIMATE_FIELDS = ('height', 'vcodec', 'acodec', 'filesize', 'filesize_approx', 
 LOGGER = logging.getLogger('alldown.sites')
 LOGGER.propagate = False
 LOGGER.addHandler(logging.NullHandler())
+
+
+class SiteLog(logging.LoggerAdapter):
+    """yt-dlp 将 B 站受限画质写入 to_screen。每次请求只留最后一次报告的档位名。"""
+
+    def __init__(self):
+        super().__init__(LOGGER)
+        self.locked_formats = []
+
+    def debug(self, msg, *args, **kwargs):
+        match = re.match(r'\[BiliBili(?:Bangumi)?\] Format\(s\) (.+?) are missing; '
+                         r'you have to become a premium member to download them\.', str(msg))
+        if match:
+            labels = (value.strip() for value in match[1].split(','))
+            self.locked_formats = list(dict.fromkeys(label for label in labels if 0 < len(label) <= 64))
 
 
 def _error(code, message, retryable=False):
@@ -102,7 +117,7 @@ def _register(ydl):
 def _options(request):
     # X 的 /video/N 在目录中展开同帖视频。刷新时保留相同范围，再按资源编号取回所选片段。
     single = request['action'] == 'resolve' and not TwitterIE.suitable(request['url'])
-    settings = dict(quiet=True, no_warnings=True, logger=LOGGER, cachedir=False, socket_timeout=20,
+    settings = dict(quiet=True, no_warnings=True, logger=SiteLog(), cachedir=False, socket_timeout=20,
                     playlistend=LIMIT + 1, extract_flat='in_playlist', noplaylist=single,
                     format_sort=['lang'], format_sort_force=True, simulate='list_only', skip_download=True)
     if request.get('deno'):
@@ -282,6 +297,9 @@ def _map(ydl, request, info):
             if len(items) >= LIMIT:
                 reasons.append('目录只显示前 1000 项。')
                 break
+            # 报告中没有作品编号。多条目目录不能把某一集的权限套到其他集上。
+            if entry is info and row['kind'] == 'video' and ydl.params['logger'].locked_formats:
+                row['locked_formats'] = ydl.params['logger'].locked_formats
             identity = (row['resource_id'], row['source_url'])
             if identity not in seen:
                 seen.add(identity)
@@ -306,14 +324,18 @@ def _classify(exc):
     detail = str(exc).lower()
     if any(word in detail for word in ('频繁', 'http error 412', 'http error 429', '限流', '风控', 'too many requests')):
         return dict(_error('rate_limited', '来源暂时限制了访问频率，请稍后重试。', True), retry_after_secs=60)
-    if '腾讯元宝' in detail:
+    if any(word in detail for word in ('timeout', 'timed out', 'connection reset', 'network error',
+                                          '网络连接', '连接超时', 'http error 50')):
+        return _error('network_error', '无法连接来源，请检查网络后重试。', True)
+    if '腾讯元宝' in detail and '登录' in detail:
         return _error('login_required', '视频号需要登录腾讯元宝，授权后再解析。')
     if isinstance(exc, pixiv.PixivLoginRequired) or any(word in detail for word in (
-            'login', 'log in', 'sign in', 'cookies', '登录', '验证', 'http error 401', 'captcha')):
+            'login required', 'please login', 'log in', 'sign in', 'requires login', 'cookies have expired',
+            'fresh cookies', '登录', '人机验证', '安全验证', '验证码', 'http error 401', 'captcha')):
         return _error('login_required', '该作品需要登录或验证，请在专属浏览器中完成后重试。')
     if 'xsec_token' in detail:
         return _error('invalid_url', '请从小红书分享菜单复制完整链接，保留笔记的分享参数。')
-    if any(word in detail for word in ('timeout', 'timed out', 'connection', 'network', '网络', '连接', 'http error 50')):
+    if any(word in detail for word in ('connection', 'network', '网络', '连接')):
         return _error('network_error', '无法连接来源，请检查网络后重试。', True)
     if isinstance(exc, pixiv.PixivError):
         return _error('resource_unavailable', '无法读取 Pixiv 插画或漫画，请检查作品链接与账号权限。')

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖导入组件、测试 IPC 替身与 DOM 用户操作。
- * [OUTPUT]: 验证隐藏选择、断连与取消恢复、媒体输出、快捷键及登录。
+ * [OUTPUT]: 验证输入预设、单视频画质、隐藏选择、断连与取消恢复、快捷键及登录。
  * [POS]: 导入流程回归测试，替身仅存在于测试运行期。
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
@@ -477,7 +477,7 @@ describe('媒体与图文', () => {
     expect(api.resolve).toHaveBeenLastCalledWith(expect.objectContaining({ url: posts[0].source_url }));
     await user.click(await screen.findByRole('button', { name: '加入下载队列' }));
     expect(api.createTasks).toHaveBeenCalledWith([item, { ...photo, position: 2 }], expect.objectContaining({ quality: '720' }));
-    expect(onCreated).toHaveBeenCalledWith(1, 1);
+    expect(onCreated).toHaveBeenCalledWith(1, 1, false);
   });
 
   it('打开分页失败时可返回，不泄露内部游标，也不重置搜索', async () => {
@@ -504,6 +504,37 @@ describe('媒体与图文', () => {
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '加入下载队列' }));
     expect(api.createTasks).toHaveBeenCalledWith([video], expect.objectContaining({ mode: 'original' }));
-    expect(onCreated).toHaveBeenCalledWith(0, 1);
+    expect(onCreated).toHaveBeenCalledWith(0, 1, true);
+  });
+});
+
+describe('新建下载', () => {
+  it('输入前选择目录和仅音频，解析后沿用，加入队列后复位', async () => {
+    const { user, onCreated } = setup();
+    vi.mocked(api.chooseDirectory).mockResolvedValueOnce('/Audio');
+    await user.click(screen.getByRole('button', { name: '选择保存位置' }));
+    await user.click(screen.getByRole('button', { name: '仅音频' }));
+    await parse(user);
+    expect(screen.getByRole('radio', { name: '音频' })).toBeChecked();
+    await user.click(screen.getByRole('button', { name: '加入下载队列' }));
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith(1, 0, true));
+    expect(api.createTasks).toHaveBeenCalledWith([item], expect.objectContaining({ directory: '/Audio', mode: 'audio' }));
+    expect(screen.getByRole('button', { name: '仅音频' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByText('/Downloads')).toBeVisible();
+  });
+
+  it('单视频仅列实际可用画质，会员档不阻塞普通下载', async () => {
+    const { user, onLogin } = setup();
+    const source = { ...item, platform: 'bilibili', source_url: 'https://www.bilibili.com/video/BV1GJ411x7h7',
+      video_heights: { best: 1080, '1080': 1080, '720': 720 }, locked_formats: ['1080P 高码率'] };
+    vi.mocked(api.resolve).mockResolvedValueOnce({ ...catalog, items: [source] });
+    await parse(user);
+    expect(screen.getAllByRole('option')).toHaveLength(3);
+    expect(screen.getByRole('option', { name: '1080p · 最佳' })).toBeEnabled();
+    expect(screen.getByRole('option', { name: /高码率/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '加入下载队列' })).toBeEnabled();
+    expect(onLogin).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: '登录哔哩哔哩' }));
+    expect(onLogin).toHaveBeenCalledWith(source.source_url);
   });
 });

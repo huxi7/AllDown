@@ -21,7 +21,7 @@ GitHub macos-26 构建机的 Xcode 26.6 已完成 actool 编译。
 Assets.car 包含三组原生 IconImageStack 与 IconGroup。
 直接生成的完整 PNG 曾有杂边，现由官方渲染器生成外轮廓。
 透明前景不重绘，背景材质与外轮廓交给 Apple 工具。
-设置页图标位于 src/assets/，显示尺寸为 48 点。
+新建下载与设置共用的图标位于 src/assets/，显示尺寸为 48 点。
 96 像素素材由浅深色官方预览缩放，不重绘外轮廓。
 
 ## 编译与应用

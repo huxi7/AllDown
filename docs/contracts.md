@@ -15,6 +15,9 @@ audio_quality 接受 original、32、64、96、128、192、320。
 original 音频格式只允许 original 质量。
 指定 32 或 64 kbps 时使用单声道。
 ResolvedItem 的大小、音频码率与各画质体积允许未知。
+video_heights 按 quality 记录所选视频轨的像素高度，与 video_sizes 独立。
+locked_formats 保存 B 站单视频明确报告的会员档位名称。
+旧任务缺失这两项时恢复为空映射与空列表。
 传输中 total_bytes 表示来源流量。
 完成后 downloaded_bytes 和 total_bytes 都表示成品大小。
 中断恢复核对硬链接身份和成品大小后沿用同一口径。

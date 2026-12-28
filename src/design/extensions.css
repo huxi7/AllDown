@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 tokens.css 的语义变量；--squircle-mask 由 squircle.ts 生成。
- * [OUTPUT]: 提供 AllDown 扩展 Token：连续曲率角形、macOS 窗口映射、侧栏流式宽度、开关、进度与提示尺寸。
+ * [OUTPUT]: 提供 AllDown 扩展 Token：连续曲率角形、macOS 窗口映射、侧栏流式宽度、链接输入、开关、进度与提示尺寸。
  * [POS]: design 模块的变量映射层，与 tokens.css 同级。组件只读取语义变量与本文件变量。
  *        本文件每项均为 origin=extension，注释写明职责与来源。design.test 校验角形与引用完整性。
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
@@ -43,4 +43,13 @@
   --catalog-max-height: 264px;        /* 资源列表约 6 行紧凑行 */
   --toast-max-width: 520px;
   --task-fact-width: 64px;            /* 资源时长与体积列的最小宽度 */
+}
+
+/* 新建下载。输入面板在默认窗口两侧各保留 64 点。阴影沿用文字色的明暗关系。 */
+:root {
+  --composer-width: 660px;
+  --composer-radius: var(--space-20);
+  --composer-shadow: 0 5px 20px color-mix(in srgb, var(--surface-scrim) 13%, transparent),
+    0 1px 3px color-mix(in srgb, var(--surface-scrim) 10%, transparent);
+  --wordmark-size: var(--space-28);
 }

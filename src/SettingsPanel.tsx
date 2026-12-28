@@ -1,11 +1,10 @@
 /**
  * [INPUT]: 依赖 api 的选目录与登录恢复命令。App 提供下载设置、调度与环境检测结果。
- *          依赖共享 Select、Notice、assets 的浅深色应用图标与 package.json 的版本。
- *          应用身份只在本页顶部展示，标题栏保留页面名称。
- * [OUTPUT]: 导出 SettingsPanel（memo）。提供设置草稿、网站登录及环境复检。
+ *          依赖共享 Select、Notice、AppIcon 的浅深色应用图标与 package.json 的版本。
+ * [OUTPUT]: 导出 SettingsPanel（memo）。提供下载偏好、按站点展开的登录入口及环境复检。
  * [POS]: 设置页视图。每组设置是一个圆角列表，名称与说明在左，控制在右。
  *        草稿覆盖后端设置，提交成功后才成为默认配置。保存栏吸附在正文底部，
- *        就地呈现未保存、保存中、已保存与失败；登录错误紧随登录输入。页面可见时 ⌘S 保存。
+ *        就地呈现保存结果。登录状态与错误会展开对应面板。页面可见时 ⌘S 保存。
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
 import { memo, useEffect, useRef, useState } from 'react';
@@ -17,20 +16,21 @@ import type { BrowserStatus, SchedulerStatus, Settings, ToolStatus } from './con
 import { displayPath } from './format';
 import { Notice } from './Notice';
 import Select from './Select';
-import appIconDark from './assets/app-icon-dark.png';
-import appIconLight from './assets/app-icon-light.png';
+import AppIcon from './AppIcon';
 import { version } from '../package.json';
 
 type Busy = 'directory' | 'login' | 'refresh' | 'save';
 const SAVED_MS = 3000;
 const LOGIN_SITES = [
-  ['哔哩哔哩', 'www.bilibili.com'], ['抖音', 'www.douyin.com'], ['快手', 'www.kuaishou.com'],
-  ['小红书', 'www.xiaohongshu.com'], ['微信视频号 · 元宝', 'yuanbao.tencent.com'],
-  ['Pixiv', 'www.pixiv.net'], ['X', 'x.com'], ['Instagram', 'www.instagram.com'],
+  ['哔哩哔哩', 'www.bilibili.com', '公开视频可直接下载。4K 等画质需要账号具备大会员权限。'],
+  ['抖音', 'www.douyin.com'], ['快手', 'www.kuaishou.com'], ['小红书', 'www.xiaohongshu.com'],
+  ['微信视频号 · 元宝', 'yuanbao.tencent.com', '解析视频号分享码需要登录腾讯元宝。'],
+  ['Pixiv', 'www.pixiv.net', '读取插画、漫画和画师作品列表需要登录 Pixiv。'],
+  ['X', 'x.com'], ['Instagram', 'www.instagram.com'],
   ['YouTube', 'www.youtube.com'], ['TikTok', 'www.tiktok.com'], ['微博', 'weibo.com'],
   ['Vimeo', 'vimeo.com'], ['Facebook', 'www.facebook.com'], ['Twitch', 'www.twitch.tv'],
   ['Niconico', 'www.nicovideo.jp'], ['Reddit', 'www.reddit.com'],
-];
+].map(([name, host, hint]) => ({ name, url: `https://${host}/`, hint }));
 
 function SettingsPanel({ active, settings, tools, browser, toolError, browserError, scheduler, onSave, onLogin, onRefresh }: {
   active: boolean;
@@ -51,6 +51,9 @@ function SettingsPanel({ active, settings, tools, browser, toolError, browserErr
   const [site, setSite] = useState('');
   const [opened, setOpened] = useState(false);
   const loginUrl = site || shopUrl.trim();
+  const siteHint = site
+    ? LOGIN_SITES.find(({ url }) => url === site)?.hint ?? '先直接解析链接。网站要求登录或验证时，再使用此入口。'
+    : '粘贴小鹅通店铺或课程链接，使用购买课程的账号登录。';
   const canLogin = !!loginUrl && !busy && !browserError && !!browser?.installed;
   const valid = !!draft.output_directory && Number.isInteger(draft.max_concurrency) && draft.max_concurrency >= 1 && draft.max_concurrency <= 8;
 
@@ -96,15 +99,16 @@ function SettingsPanel({ active, settings, tools, browser, toolError, browserErr
     if (toolWarning && details.current) details.current.open = true;
   }, [toolWarning]);
   const loginError = error?.scope === 'login' ? error.message : null;
+  const loginDetails = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    if ((browserError || loginError || opened) && loginDetails.current) loginDetails.current.open = true;
+  }, [browserError, loginError, opened]);
   const saveError = error?.scope === 'save' ? error.message : null;
   const pageError = error && error.scope !== 'login' && error.scope !== 'save' ? error.message : null;
 
   return <section className="settings-panel" aria-label="应用设置">
     <header className="app-identity">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcSet={appIconDark} />
-        <img src={appIconLight} width={48} height={48} alt="" />
-      </picture>
+      <AppIcon />
       <div className="app-identity-copy">
         <h2>AllDown</h2>
         <p>音视频、图文与课程下载器</p>
@@ -149,54 +153,63 @@ function SettingsPanel({ active, settings, tools, browser, toolError, browserErr
       </label>
     </div>
 
-    <h2 className="settings-group">账号与登录</h2>
-    <div className="card settings-list">
-      <div className="setting-row">
-        <div className="setting-copy">
-          <div className="setting-name">网站登录</div>
-          <p className="setting-description">登录信息保存在 AllDown 专用 Chrome 中</p>
-          {browserError && <p className="field-error" role="alert">{browserError}</p>}
+    <details className="tool-details" ref={loginDetails}>
+      <summary>
+        <ChevronRight aria-hidden="true" /><span>网站登录（可选）</span>
+        {browserError || loginError ? <span className="badge danger">{browserError ? '浏览器检测失败' : '登录操作失败'}</span>
+          : opened ? <span className="badge">等待完成登录</span>
+          : <span className="setting-description">多数公开内容可直接下载</span>}
+      </summary>
+      <div className="card settings-list">
+        <div className="setting-row">
+          <div className="setting-copy">
+            <div className="setting-name">专用浏览器</div>
+            <p className="setting-description">登录信息仅保存在本机的 AllDown 专用 Chrome 中</p>
+            {browserError && <p className="field-error" role="alert">{browserError}</p>}
+          </div>
+          <span className="setting-status" role="status">
+            <BrowserIcon className={browserReady ? 'ready' : browserError ? 'missing' : 'idle'} aria-hidden="true" />
+            <span title={browserLabel}>{browserLabel}</span>
+            {browserError && <button type="button" className="button secondary" aria-label="重新检测 Chrome"
+              disabled={!!busy} onClick={() => void perform('refresh', onRefresh)}>重新检测</button>}
+          </span>
         </div>
-        <span className="setting-status" role="status">
-          <BrowserIcon className={browserReady ? 'ready' : browserError ? 'missing' : 'idle'} aria-hidden="true" />
-          <span title={browserLabel}>{browserLabel}</span>
-          {browserError && <button type="button" className="button secondary" aria-label="重新检测 Chrome"
-            disabled={!!busy} onClick={() => void perform('refresh', onRefresh)}>重新检测</button>}
-        </span>
-      </div>
-      <form className="setting-row stacked" onSubmit={(event) => {
-        event.preventDefault();
-        if (canLogin) void perform('login', async () => {
-          await onLogin(loginUrl); setOpened(true);
-        });
-      }}>
-        <div className="login-form">
-          <Select aria-label="登录网站" value={site} disabled={!!busy}
-            onChange={(event) => { setSite(event.target.value); resetLogin(); }}>
-            <option value="">小鹅通</option>
-            {LOGIN_SITES.map(([name, host]) => <option key={host} value={`https://${host}/`}>{name}</option>)}
-          </Select>
-          {!site && <div className="field" data-invalid={loginError ? true : undefined} data-disabled={busy ? true : undefined}>
-            <Globe aria-hidden="true" />
-            <label className="sr-only" htmlFor="shop-url">店铺或课程链接</label>
-            <input id="shop-url" className="field-input" placeholder="店铺或课程链接" value={shopUrl}
-              aria-invalid={loginError ? true : undefined} aria-describedby={loginError ? 'shop-url-error' : undefined}
-              onChange={(event) => { setShopUrl(event.target.value); resetLogin(); }}
-              spellCheck={false} autoCorrect="off" autoCapitalize="off" autoComplete="off" disabled={!!busy} />
+        <form className="setting-row stacked" onSubmit={(event) => {
+          event.preventDefault();
+          if (canLogin) void perform('login', async () => {
+            await onLogin(loginUrl); setOpened(true);
+          });
+        }}>
+          <div className="login-form">
+            <Select aria-label="登录网站" value={site} disabled={!!busy}
+              aria-describedby={site && loginError ? 'site-hint shop-url-error' : 'site-hint'}
+              onChange={(event) => { setSite(event.target.value); resetLogin(); }}>
+              <option value="">小鹅通</option>
+              {LOGIN_SITES.map(({ name, url }) => <option key={url} value={url}>{name}</option>)}
+            </Select>
+            {!site && <div className="field" data-invalid={loginError ? true : undefined} data-disabled={busy ? true : undefined}>
+              <Globe aria-hidden="true" />
+              <label className="sr-only" htmlFor="shop-url">店铺或课程链接</label>
+              <input id="shop-url" className="field-input" placeholder="店铺或课程链接" value={shopUrl}
+                aria-invalid={loginError ? true : undefined} aria-describedby={loginError ? 'shop-url-error' : undefined}
+                onChange={(event) => { setShopUrl(event.target.value); resetLogin(); }}
+                spellCheck={false} autoCorrect="off" autoCapitalize="off" autoComplete="off" disabled={!!busy} />
+            </div>}
+            <button type="submit" className="button secondary" disabled={!canLogin}>
+              {busy === 'login' && <LoaderCircle className="spinner" aria-hidden="true" />}打开登录
+            </button>
+          </div>
+          <p className="setting-description" id="site-hint" aria-live="polite">{siteHint}</p>
+          {opened && <div className="auth-actions">
+            <span className="setting-description">完成登录将关闭专用窗口并继续所有等待登录的任务。</span>
+            <button type="button" className="button" disabled={!!busy} onClick={() => void perform('login', async () => {
+              await api.resumeWaitingLogin(); setOpened(false); await onRefresh();
+            })}>完成登录</button>
           </div>}
-          <button type="submit" className="button secondary" disabled={!canLogin}>
-            {busy === 'login' && <LoaderCircle className="spinner" aria-hidden="true" />}打开登录
-          </button>
-        </div>
-        {opened && <div className="auth-actions">
-          <span className="setting-description">完成登录将关闭专用窗口并继续所有等待登录的任务。</span>
-          <button type="button" className="button" disabled={!!busy} onClick={() => void perform('login', async () => {
-            await api.resumeWaitingLogin(); setOpened(false); await onRefresh();
-          })}>完成登录</button>
-        </div>}
-        {loginError && <p className="field-error" id="shop-url-error" role="alert">{loginError}</p>}
-      </form>
-    </div>
+          {loginError && <p className="field-error" id="shop-url-error" role="alert">{loginError}</p>}
+        </form>
+      </div>
+    </details>
 
     <details className="tool-details" ref={details}>
       <summary><ChevronRight aria-hidden="true" />下载工具{toolWarning && <span className="badge danger">{toolWarning}</span>}</summary>
