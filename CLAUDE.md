@@ -14,6 +14,7 @@ third-party/ - 第三方原始许可与固定来源清单。
 .gitignore - 排除工具、构建、会话与验收数据。
 package.json - 前端与应用构建命令、设置页版本。
 scripts/package_app.py - 校验工具指纹，构建唯一交付应用包。
+scripts/verify_queue.py - 隔离验收队列恢复、分片和成品轨道。
 scripts/media/requirements.txt - 站点工具版本和散列。
 scripts/native_icon.py - 编译、校验并装配原生分层图标。
 package-lock.json - 固定 npm 依赖。
@@ -37,7 +38,7 @@ src/design/ 提供 Magpie Token、组件配方与守门测试。
 预估区分成品大小与传输流量。
 预估与下载共用同一格式排序。
 来源页每次执行只解析一次，各轨并行下载。
-会丢弃续传进度的操作需要两段确认。
+批量清除与丢弃续传进度的操作采用两段确认。
 图集地址留在限时内存中，队列按作品身份刷新。
 Telegram 公开预览与图集共用缓存和传输。
 实现状态与验收结论分别记入 docs/verification.md。

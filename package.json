@@ -7,6 +7,7 @@
     "dev": "vite --host 127.0.0.1",
     "build": "tsc --noEmit && vite build",
     "test": "vitest run",
+    "verify:queue": "python3 scripts/verify_queue.py",
     "tauri": "tauri",
     "tools": "python3 scripts/prepare_tools.py",
     "check": "npm run build && npm test && node --test src-tauri/src/xiaoe/*.test.mjs && python3 scripts/build_media.py && cargo test --manifest-path src-tauri/Cargo.toml",

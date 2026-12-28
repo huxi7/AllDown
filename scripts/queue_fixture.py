@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-# [INPUT]: 接收隔离工作目录与应用内 FFmpeg 绝对路径。
-# [OUTPUT]: 提供仅本机可访问的限速、429、断连与 Range 媒体测试源。
-# [POS]: 队列受控验收基础设施，不访问真实课程或用户浏览器。
+# [INPUT]: 接收隔离工作目录与支持合成媒体的本机 FFmpeg 路径。
+# [OUTPUT]: create_server 返回仅本机可访问的 MP4、HLS 和异常响应测试源。
+# [POS]: 队列验收基础设施，供命令行与 verify_queue 共用。
 # [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 
 import argparse
@@ -38,6 +38,13 @@ class Fixture:
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+
+    def handle(self):
+        try:
+            super().handle()
+        except ConnectionResetError:
+            # 探测、暂停和强退都会在下一次 HTTP 请求前关闭套接字。
+            self.close_connection = True
 
     def log_message(self, *args):
         pass
@@ -151,36 +158,43 @@ class Handler(BaseHTTPRequestHandler):
                 fixture.active[scenario] -= 1
 
 
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--root", type=Path, required=True)
-    parser.add_argument("--ffmpeg", type=Path, required=True)
-    args = parser.parse_args()
-    args.root.mkdir(parents=True, exist_ok=True)
-    media = args.root / "fixture.mp4"
+def create_server(root, ffmpeg):
+    root.mkdir(parents=True, exist_ok=True)
+    media = root / "fixture.mp4"
     if not media.exists():
-        encoders = subprocess.check_output([str(args.ffmpeg), "-hide_banner", "-encoders"], stderr=subprocess.DEVNULL, text=True)
+        encoders = subprocess.check_output([ffmpeg, "-hide_banner", "-encoders"], stderr=subprocess.DEVNULL, text=True)
         video_options = ["-c:v", "h264_videotoolbox", "-b:v", "800k"]
         if "libx264" in encoders:
             video_options = ["-c:v", "libx264", "-preset", "ultrafast", "-b:v", "800k", "-minrate", "800k", "-maxrate", "800k", "-bufsize", "1600k", "-x264-params", "nal-hrd=cbr:force-cfr=1"]
         subprocess.run([
-            str(args.ffmpeg), "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
+            ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
             "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=24",
             "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100",
             "-t", "40", *video_options, "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", str(media),
         ], check=True)
-    hls = args.root / "hls"
+    hls = root / "hls"
     hls.mkdir(exist_ok=True)
     if not (hls / "index.m3u8").exists():
-        subprocess.run([str(args.ffmpeg), "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i", str(media), "-map", "0", "-c", "copy", "-hls_time", "5", "-hls_list_size", "0", "-hls_segment_filename", str(hls / "%03d.ts"), str(hls / "index.m3u8")], check=True)
+        subprocess.run([ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i", media,
+                        "-map", "0", "-c", "copy", "-hls_time", "5", "-hls_list_size", "0",
+                        "-hls_segment_filename", hls / "%03d.ts", hls / "index.m3u8"], check=True)
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     server.daemon_threads = True
     server.fixture = Fixture(media)
-    runtime = {"url": f"http://127.0.0.1:{server.server_port}", "bytes": media.stat().st_size}
-    (args.root / "fixture-server.json").write_text(json.dumps(runtime), encoding="utf-8")
-    print(json.dumps(runtime), flush=True)
-    server.serve_forever()
+    return server
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--root", type=Path, required=True)
+    parser.add_argument("--ffmpeg", type=Path, required=True)
+    args = parser.parse_args()
+    with create_server(args.root, args.ffmpeg) as server:
+        runtime = {"url": f"http://127.0.0.1:{server.server_port}", "bytes": server.fixture.media.stat().st_size}
+        (args.root / "fixture-server.json").write_text(json.dumps(runtime), encoding="utf-8")
+        print(json.dumps(runtime), flush=True)
+        server.serve_forever()
 
 
 if __name__ == "__main__":

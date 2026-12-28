@@ -1,7 +1,34 @@
 # 验证记录
 
-验证环境为 Apple Silicon macOS。最新记录日期为 2026-12-27。
+验证环境为 Apple Silicon macOS。最新记录日期为 2026-12-28。
 此文件区分源码、自动化、应用包与真实来源验收。
+
+## 2026-12-28 导入、队列与成品验收
+
+本节证据位于本机 `test-results/quality/`。验收使用隔离主目录，临时媒体在核对后清理。
+
+| 验证层 | 实测结果 | 证据与边界 |
+|---|---|---|
+| 自动化 | 前端 78 项、课程脚本 22 项、站点 24 项、Rust 102 项全部通过。生产构建、Rust fmt、严格 Clippy 通过 | check-final.log、clippy-final.log。X 多视频与微博失效附件使用受控响应 |
+| WKWebView | 24 个场景各测两种主题与三种尺寸。144 张截图均无检测异常或缺失资源 | delivery/report.json。模拟 IPC。窗口为 780×600、1000×760、1280×800。检查溢出与入队按钮可见性 |
+| 队列 | 三路并行、暂停重启、取消、429 退避、断线续传和强退重启通过。三种恢复均有非零 Range 请求 | queue-blfhswr8/verification.json、server.json。验收程序使用交付包内工具，测试源在本机 |
+| HLS | MP4、M4A、原音轨和 MP3 的编码、时长与成品大小通过。缺片 404 未提交成品 | queue-blfhswr8/summary.json、hls-verification.json。每条轨道约 40 秒 |
+| 混合导入 | 一批导出 MP4、M4A 和 PNG。伪装成图片的网页触发 media_invalid，无成品 | mixed.log。正式解析器与队列，受控本机来源 |
+| 交付包 | build/AllDown.app，严格签名校验通过。四个内嵌工具与队列验收时的摘要一致 | package-final.log、signature-final.log、bundle-tools.sha256。本机临时签名，未公证 |
+
+### 原生窗口
+
+- 从混合链接回车解析，⌘↩ 入队，视频画面与音轨各 5 秒。PNG 与输入逐字节一致。见 native/actual.json。
+- ⌘S 保存设置，重启后固定并发和历史任务保留。⌘N 从设置返回输入框。新包识别中文与加号，按内容将 .jpg 直链保存为 .png。
+- 搜索 mp4 只保留匹配行并隐藏清空入口。一次 Esc 恢复全部记录。清空确认可取消。
+- 重复项和错误文件同时入队，界面显示新增 1 项、跳过 1 项。修正来源后，点击原任务重试，任务编号不变，成品字节一致。见 native/retry-before.json 与 native/retry-after.json。
+- Finder 定位并选中对应成品，系统预览打开指定图片。隔离应用已退出。
+
+### 在线来源
+
+- Telegram 公开频道解析出 17 个条目，含翻页入口。公开图片实际保存为 800×800 JPEG。见 public.log 和 photo.json。
+- B 站 BV 号解析出视频。该次专栏和 Pixiv 请求需要登录。Telegram 私有链接和网盘链接返回 unsupported_link。见 sources.log。
+- 本轮未验证所有站点的登录后下载、完整课程批量下载或各地区的 CDN 可用性。
 
 ## 2026-12-27 多平台导入与公开预览
 
