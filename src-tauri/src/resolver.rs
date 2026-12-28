@@ -1,4 +1,4 @@
-// [INPUT]: 依赖平台适配器、专用浏览器与打包工具。
+// [INPUT]: 依赖 links 的来源与图片标题、平台适配器、专用浏览器和打包工具。
 // [OUTPUT]: 按导航目标或媒体身份合并多来源目录，执行时返回 Delivery。
 // [POS]: 统一适配入口，队列通过 MediaResolver 请求新播放地址。小鹅通 HTTP 链接升级为 HTTPS。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
@@ -143,10 +143,7 @@ impl Resolver {
             return self.telegram_catalog(request).await;
         }
         if links::image(&url) {
-            let title = url
-                .path_segments()
-                .and_then(|mut p| p.next_back())
-                .unwrap_or("图片");
+            let title = links::image_title(&url);
             let id = hex::encode(Sha256::digest(url.as_str().as_bytes()));
             return adapters::catalog(
                 json!({"title":title,"items":[{"kind":"image","resource_id":id,"title":title,"source_url":url.as_str()}]}),
