@@ -1,4 +1,4 @@
-// [INPUT]: 接收任务选择、媒体解析器、应用工具和持久目录；依赖 rules 的迁移表与身份键。
+// [INPUT]: 接收任务选择、媒体解析器、工具和持久目录；依赖 files 的成品凭据和 rules 的迁移规则。
 // [OUTPUT]: 提供导入记录和新增数、调度、快照、网站登录恢复、移除与退出。
 // [POS]: 后端任务状态唯一入口，序列化数据库写入与成品提交。
 //        执行体由 supervise 包裹，异常终止也释放槽位；退出等待执行与清理全部结束。
@@ -88,11 +88,12 @@ impl Queue {
                 task.state = TaskState::Failed;
                 task.error = Some(platform_login_error());
             }
-            if task.state != TaskState::Cancelled && files::recover_commit(task) {
-                task.state = TaskState::Completed;
-                task.progress = Some(1.0);
-                task.error = None;
-            } else if running(&task.state) {
+            if task.state != TaskState::Cancelled {
+                if let Some(prepared) = files::recover_commit(task) {
+                    mark_completed(task, &prepared);
+                }
+            }
+            if running(&task.state) {
                 // 中断不是来源失败，归还本次启动占用的重试预算。
                 task.state = TaskState::Queued;
                 task.attempts = task.attempts.saturating_sub(1);
@@ -163,13 +164,20 @@ impl Queue {
 
     pub async fn snapshot(&self) -> AppResult<QueueSnapshot> {
         let inner = self.inner.lock().await;
-        let processing = inner
-            .tasks
-            .iter()
-            .filter(|task| task.state == TaskState::Processing)
-            .count() as u32;
+        let mut tasks = inner.tasks.clone();
+        let mut processing = 0;
+        for task in &mut tasks {
+            if task.state == TaskState::Processing {
+                processing += 1;
+            } else if task.state == TaskState::RetryWait && !inner.cooldowns.is_empty() {
+                // 同源并行任务可能延长冷却。快照展示调度器实际允许的最早重试时间。
+                if let Some(&until) = inner.cooldowns.get(&origin(&task.item)) {
+                    task.next_retry_at = task.next_retry_at.map(|next| next.max(until));
+                }
+            }
+        }
         Ok(QueueSnapshot {
-            tasks: inner.tasks.clone(),
+            tasks,
             settings: inner.settings.clone(),
             scheduler: SchedulerStatus {
                 active_tasks: inner.active.len() as u32,
@@ -591,19 +599,7 @@ impl Queue {
                     std::path::Path::new(task.final_path.as_ref().expect("commit path")),
                 ) {
                     Ok(()) => {
-                        task.state = TaskState::Completed;
-                        task.progress = Some(1.0);
-                        task.error = None;
-                        task.downloaded_bytes = prepared.bytes;
-                        task.total_bytes = Some(prepared.bytes);
-                        task.resume_note = Some(if task.output.mode == OutputMode::Original {
-                            format!("已保存 {} 文件", prepared.extension.to_uppercase())
-                        } else {
-                            format!(
-                                "已验证 {} 成品的轨道与时长",
-                                prepared.extension.to_uppercase()
-                            )
-                        });
+                        mark_completed(&mut task, &prepared);
                         inner.adaptive.finished(true);
                     }
                     Err(error) => {
@@ -629,23 +625,31 @@ impl Queue {
                     }
                 }
                 _ => {
-                    if error.code == "rate_limited" {
+                    let retry = error.retryable && task.attempts < 4;
+                    let throttled = error.code == "rate_limited";
+                    let time = now();
+                    let until = if retry || throttled {
+                        time.saturating_add(wait_millis(&task, &error))
+                    } else {
+                        time
+                    };
+                    if throttled {
                         let settings = inner.settings.clone();
-                        inner.adaptive.throttled(&settings, now());
-                        let until = now().saturating_add(wait_millis(&task, &error));
-                        inner.store.save_cooldown(&origin(&task.item), until)?;
+                        inner.adaptive.throttled(&settings, time);
+                        let source = origin(&task.item);
+                        inner.store.save_cooldown(&source, until)?;
                         inner
                             .cooldowns
-                            .entry(origin(&task.item))
+                            .entry(source)
                             .and_modify(|value| *value = (*value).max(until))
                             .or_insert(until);
                     }
                     if error.retryable {
                         inner.adaptive.finished(false);
                     }
-                    if error.retryable && task.attempts < 4 {
+                    if retry {
                         task.state = TaskState::RetryWait;
-                        task.next_retry_at = Some(now().saturating_add(wait_millis(&task, &error)));
+                        task.next_retry_at = Some(until);
                     } else {
                         task.state = TaskState::Failed;
                         task.next_retry_at = None;

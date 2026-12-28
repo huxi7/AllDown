@@ -1,5 +1,5 @@
 // [INPUT]: 依赖 tests.rs 的临时队列夹具、受控异常解析器与真实 SQLite 临时目录。
-// [OUTPUT]: 验证原件恢复、混合输出、登录隔离、异常回收、导航拒绝与新增数。
+// [OUTPUT]: 验证原件恢复、混合输出、来源退避、登录隔离、异常回收、导航拒绝与新增数。
 // [POS]: 队列执行生命周期回归测试，与 tests.rs 的契约测试分开，不接触用户数据。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 
@@ -133,6 +133,43 @@ async fn pause_resume_and_interruptions_do_not_consume_retry_budget() {
     let interrupted = restored.snapshot().await.unwrap().tasks.remove(0);
     assert_eq!(interrupted.state, TaskState::Queued);
     assert_eq!(interrupted.attempts, 1);
+}
+
+#[tokio::test]
+async fn retry_snapshot_respects_concurrent_rate_limits_across_restarts() {
+    let root = tempfile::tempdir().unwrap();
+    let first = queue(root.path());
+    let mut other = item("third");
+    other.source_url = "https://other.example.org/third".into();
+    let tasks = first
+        .create_tasks(
+            vec![item("first"), item("second"), other],
+            output(root.path(), OutputMode::Video),
+        )
+        .await
+        .unwrap();
+    let mut deadlines = Vec::new();
+    for (index, mut task) in tasks.into_iter().enumerate() {
+        task.state = TaskState::Downloading;
+        task.attempts = 1;
+        save_task(&mut *first.inner.lock().await, index, task.clone()).unwrap();
+        let mut limit = AppError::new("rate_limited", "test", true);
+        limit.retry_after_secs = Some([60, 3600, 60][index]);
+        first.finish(&task, Err(limit)).await.unwrap();
+        let inner = first.inner.lock().await;
+        let deadline = inner.store.tasks().unwrap()[index].next_retry_at.unwrap();
+        assert_eq!(inner.cooldowns[&origin(&task.item)], deadline);
+        deadlines.push(deadline);
+    }
+    let check = |snapshot: QueueSnapshot| {
+        assert!(deadlines[1] > deadlines[0]);
+        assert_eq!(snapshot.tasks[0].next_retry_at, Some(deadlines[1]));
+        assert_eq!(snapshot.tasks[1].next_retry_at, Some(deadlines[1]));
+        assert_eq!(snapshot.tasks[2].next_retry_at, Some(deadlines[2]));
+    };
+    check(first.snapshot().await.unwrap());
+    drop(first);
+    check(queue(root.path()).snapshot().await.unwrap());
 }
 
 #[tokio::test]

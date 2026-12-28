@@ -1,5 +1,5 @@
 // [INPUT]: 依赖任务身份、原件扩展名白名单及已验证临时成品。
-// [OUTPUT]: 提供独占目录、无覆盖提交和提交窗口恢复。
+// [OUTPUT]: 提供独占目录、无覆盖提交和已提交成品的恢复凭据。
 // [POS]: 文件所有权边界。队列在状态锁内调用提交方法。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 
@@ -202,13 +202,11 @@ pub fn commit(prepared: &PreparedOutput, destination: &Path) -> AppResult<()> {
     }
 }
 
-pub fn recover_commit(task: &TaskRecord) -> bool {
-    match (previous_prepared(task), task.final_path.as_ref()) {
-        (Some(prepared), Some(destination)) => {
-            prepared.integrity_version >= 2 && same_file(&prepared.path, Path::new(destination))
-        }
-        _ => false,
-    }
+pub fn recover_commit(task: &TaskRecord) -> Option<PreparedOutput> {
+    let destination = task.final_path.as_deref()?;
+    let prepared = previous_prepared(task)?;
+    (prepared.integrity_version >= 2 && same_file(&prepared.path, Path::new(destination)))
+        .then_some(prepared)
 }
 fn same_file(first: &Path, second: &Path) -> bool {
     #[cfg(unix)]

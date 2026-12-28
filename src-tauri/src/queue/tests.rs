@@ -1,5 +1,5 @@
 // [INPUT]: 依赖真实 SQLite 临时目录与受控解析器。
-// [OUTPUT]: 验证队列契约、状态隔离、恢复与文件提交；向 execution_tests 提供 item、output、queue 夹具。
+// [OUTPUT]: 验证队列契约、状态隔离、提交恢复与成品大小；向 execution_tests 提供 item、output、queue 夹具。
 // [POS]: 队列高风险行为回归测试，不接触用户课程与目录。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 
@@ -200,6 +200,8 @@ async fn commit_crash_recovers_only_own_hardlink() {
     };
     files::remember_prepared(&task, &prepared).unwrap();
     task.state = TaskState::Processing;
+    task.downloaded_bytes = 100;
+    task.total_bytes = Some(100);
     task.final_path = Some(
         files::final_path(&task, "mp4")
             .to_string_lossy()
@@ -225,6 +227,13 @@ async fn commit_crash_recovers_only_own_hardlink() {
         .tasks
         .remove(0);
     assert_eq!(restored.state, TaskState::Completed);
+    assert_eq!(restored.downloaded_bytes, prepared.bytes);
+    assert_eq!(restored.total_bytes, Some(prepared.bytes));
+    assert_eq!(restored.progress, Some(1.0));
+    assert_eq!(
+        restored.resume_note.as_deref(),
+        Some("已验证 MP4 成品的轨道与时长")
+    );
     assert!(std::path::Path::new(restored.final_path.as_ref().unwrap()).exists());
     assert!(!std::path::Path::new(&restored.temp_dir).exists());
 }

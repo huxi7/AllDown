@@ -1,4 +1,4 @@
-# [INPUT]: 依赖 yt-dlp、link-downloader 提取器与 sites_collections。
+# [INPUT]: 依赖 yt-dlp 的 X 与微博提取器、link-downloader 和 sites_collections。
 # [OUTPUT]: run 区分目录、待解析作品与媒体，执行时按作品身份返回单项下载描述。
 # [POS]: 站点适配入口。目录和执行共用作品拆分与原画排序。
 # [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
@@ -10,8 +10,9 @@ from http.cookiejar import Cookie
 from urllib.parse import urlsplit
 
 from yt_dlp import YoutubeDL
-from yt_dlp.networking.exceptions import RequestError
+from yt_dlp.extractor.twitter import TwitterIE
 from yt_dlp.extractor.weibo import WeiboIE
+from yt_dlp.networking.exceptions import RequestError
 from yt_dlp.utils import DownloadError, ExtractorError
 
 from app import bili_lists, extractors, pixiv
@@ -55,8 +56,10 @@ class WeiboPostIE(WeiboIE):
         data = self._weibo_download_json('https://weibo.com/ajax/statuses/show', key, query={'id': key})
         mixed = (data.get('mix_media_info') or {}).get('items') or []
         if mixed:
-            videos = list(self._entries(mixed))
-            pictures = [m['data'] for m in mixed if m.get('type') == 'pic' and isinstance(m.get('data'), dict)]
+            # 空轨道会让 yt-dlp 中断整个播放列表，先隔离失效片段。
+            videos = [v for v in self._entries(mixed) if v.get('id') and v.get('formats')]
+            pictures = [m['data'] for m in mixed if isinstance(m, dict)
+                        and m.get('type') == 'pic' and isinstance(m.get('data'), dict)]
         else:
             video = self._parse_video_info(data)
             videos = [video] if video['formats'] else []
@@ -68,6 +71,7 @@ class WeiboPostIE(WeiboIE):
             if urls:
                 images.append(dict(url=urls[0], alt_urls=urls[1:], http_headers={'Referer': 'https://weibo.com/'}))
         title = ' '.join((data.get('text_raw') or '').split())[:100] or f'微博 {key}'
+        incomplete = len(videos) + len(images) < len(mixed)
         for video in videos:
             video['title'] = video.get('title') or title
         if images:
@@ -76,7 +80,10 @@ class WeiboPostIE(WeiboIE):
             videos.append(extractors.gallery_info(fields, images))
         if not videos:
             raise ExtractorError('微博没有返回可用图片或视频', expected=True)
-        return videos[0] if len(videos) == 1 else self.playlist_result(videos, key, title)
+        result = videos[0] if len(videos) == 1 else self.playlist_result(videos, key, title)
+        if incomplete:
+            result['alldown_missing_media'] = True
+        return result
 
 
 def _register(ydl):
@@ -93,8 +100,10 @@ def _register(ydl):
 
 
 def _options(request):
+    # X 的 /video/N 在目录中展开同帖视频。刷新时保留相同范围，再按资源编号取回所选片段。
+    single = request['action'] == 'resolve' and not TwitterIE.suitable(request['url'])
     settings = dict(quiet=True, no_warnings=True, logger=LOGGER, cachedir=False, socket_timeout=20,
-                    playlistend=LIMIT + 1, extract_flat='in_playlist', noplaylist=request['action'] == 'resolve',
+                    playlistend=LIMIT + 1, extract_flat='in_playlist', noplaylist=single,
                     format_sort=['lang'], format_sort_force=True, simulate='list_only', skip_download=True)
     if request.get('deno'):
         settings['js_runtimes'] = {'deno': {'path': request['deno']}}
@@ -255,6 +264,8 @@ def _map(ydl, request, info):
             return info if info['items'] else _error('empty_catalog', next(iter(info.get('reasons', [])), '目录中没有可用作品。'))
         return _error('resource_unavailable', '请先打开作品，再选择需要的媒体。')
     items, reasons, seen = [], [], set()
+    if info.get('alldown_missing_media'):
+        reasons.append('部分附件无法读取，已保留可用内容。')
     originals = {}
     for entry in _entries(info):
         if not entry:

@@ -1,11 +1,27 @@
-// [INPUT]: 依赖 models 的任务契约、engine 的进度报告与队列的序号刷新。
-// [OUTPUT]: 提供逐项输出、登录分流、用户动作、进度、身份键与退避。
+// [INPUT]: 依赖 models 的任务契约、engine 的进度与成品凭据、队列的序号刷新。
+// [OUTPUT]: 提供逐项输出、登录分流、用户动作、进度、成品状态、身份键与退避。
 // [POS]: 队列的纯规则层，不持锁、不落盘。mod.rs 的命令、调度与恢复经由它判定迁移与身份。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 
 use super::{adaptive::MAX_TASKS, bump, running};
 use crate::{engine, models::*};
 use uuid::Uuid;
+
+// 正常提交与中断恢复共用成品凭据，传输流量只在完成前展示。
+pub(super) fn mark_completed(task: &mut TaskRecord, prepared: &engine::files::PreparedOutput) {
+    task.state = TaskState::Completed;
+    task.progress = Some(1.0);
+    task.error = None;
+    task.next_retry_at = None;
+    task.downloaded_bytes = prepared.bytes;
+    task.total_bytes = Some(prepared.bytes);
+    let extension = prepared.extension.to_uppercase();
+    task.resume_note = Some(if task.output.mode == OutputMode::Original {
+        format!("已保存 {extension} 文件")
+    } else {
+        format!("已验证 {extension} 成品的轨道与时长")
+    });
+}
 
 pub(super) fn merge_progress(task: &mut TaskRecord, progress: engine::Progress) {
     task.state = progress.state;

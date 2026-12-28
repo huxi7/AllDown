@@ -1,5 +1,5 @@
 # [INPUT]: 依赖打包后的同版提取器、yt-dlp 与受控站点响应。
-# [OUTPUT]: 验证平台路由、选轨、媒体身份、作者作品和目录翻页边界。
+# [OUTPUT]: 验证平台路由、选轨、混排帖刷新、失效附件、作者作品和目录翻页。
 # [POS]: 站点适配器的离线验收。网络响应均由本文件提供。
 # [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 
@@ -96,6 +96,42 @@ class SitesTest(TestCase):
             dict(url=IMAGE, width=800, height=600), dict(url='https://example.org/s.jpg', width=160, height=120)]))
         info = InstagramIE(self.ydl)._extract_product(post, 'abcd', get_comments=False)
         self.assertEqual(info['vd_gallery'][0]['url'], IMAGE)
+
+    def test_x_numbered_link_refreshes_each_listed_video_by_media_id(self):
+        url = 'https://x.com/user/status/431/video/2'
+        media = [dict(type='video', id_str=key, video_info=dict(variants=[
+            dict(url=f'https://cdn.example.org/{key}.mp4')])) for key in ('101', '202')]
+        status = dict(full_text='两个片段', extended_entities=dict(media=media))
+        with patch.object(TwitterIE, '_extract_status', return_value=status):
+            rows = sites.run(request(url))['items']
+            self.assertEqual([row['resource_id'] for row in rows], ['101', '202'])
+            for row in rows:
+                key = row['resource_id']
+                result = sites.run(request(row['source_url'], key))
+                self.assertEqual(result['info']['url'], f'https://cdn.example.org/{key}.mp4')
+            media.pop(0)
+            self.assertEqual(sites.run(request(url, '101'))['error'], 'resource_unavailable')
+
+    def test_weibo_broken_video_preserves_other_attachments_and_marks_partial(self):
+        url = 'https://weibo.com/100/AbCd'
+        clip = 'https://cdn.example.org/clip.mp4'
+        media = [dict(type='video', data=dict(object_id='111', media_info={})),
+                 dict(type='pic', data=dict(large=dict(url=IMAGE)))]
+        post = dict(id='234', text_raw='图文', mix_media_info=dict(items=media))
+        with patch.object(sites.WeiboPostIE, '_weibo_download_json', return_value=post):
+            catalog = sites.run(request(url, include_originals=True))
+            self.assertEqual([row['kind'] for row in catalog['items']], ['image', 'text'])
+            self.assertEqual(catalog['originals']['234:image:1']['urls'], [IMAGE])
+            self.assertTrue(catalog['reasons'])
+            media.append(dict(type='video', data=dict(object_id='222', media_info=dict(
+                playback_list=[dict(play_info=dict(url=clip))]))))
+            catalog = sites.run(request(url))
+            self.assertEqual([row['kind'] for row in catalog['items']], ['video', 'image', 'text'])
+            self.assertTrue(catalog['reasons'])
+            self.assertEqual(sites.run(request(url, '222'))['info']['url'], clip)
+            self.assertEqual(sites.run(request(url, '111'))['error'], 'resource_unavailable')
+            media.pop(0)
+            self.assertEqual(sites.run(request(url))['reasons'], [])
 
     def test_weibo_and_weixin_images(self):
         weibo = dict(id='234', text_raw='图片', pic_infos={'x': {'large': {'url': IMAGE}}})
