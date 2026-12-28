@@ -1,10 +1,10 @@
 /**
  * [INPUT]: 依赖 contracts 的 QueueSnapshot 与 TaskState。
- * [OUTPUT]: 导出 shareEqual 结构共享函数、hasLiveWork 活跃判定、pollDelay 轮询间隔。
+ * [OUTPUT]: 提供快照结构共享、自动执行任务判定与轮询间隔。
  * [POS]: useBackend 的纯协调规则。未变子树沿用旧引用，memo 任务行因此跳过重绘。
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
-import type { QueueSnapshot, TaskState } from './contracts';
+import type { QueueSnapshot, TaskRecord, TaskState } from './contracts';
 
 type Plain = Record<string, unknown>;
 type Keyed = { id: string };
@@ -53,8 +53,12 @@ export const POLL_IDLE_MS = 2500;
 export const POLL_ERROR_MS = 2000;
 export const POLL_HIDDEN_MS = 5000;
 
+export function isLiveTask(task: TaskRecord): boolean {
+  return LIVE_STATES.includes(task.state);
+}
+
 export function hasLiveWork(snapshot: QueueSnapshot | null): boolean {
-  return !!snapshot && snapshot.tasks.some((task) => LIVE_STATES.includes(task.state));
+  return !!snapshot && snapshot.tasks.some(isLiveTask);
 }
 
 export function pollDelay(snapshot: QueueSnapshot | null, failed: boolean, hidden: boolean): number {

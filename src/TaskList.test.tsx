@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 TaskList、TaskRow 与最小任务快照。
- * [OUTPUT]: 验证原件标识、附件定位、任务动作、进度、筛选与完成排序。
+ * [OUTPUT]: 验证任务动作、来源登录、进度、筛选边界、成品搜索与排序。
  * [POS]: 队列展示回归测试，不启动下载进程。
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
@@ -55,7 +55,7 @@ function setup(overrides: Partial<TaskRecord> = {}) {
   render(
     <TaskRow
       task={{ ...task, ...overrides }}
-      pending={false}
+      pending={false} onLogin={vi.fn()} loginBusy={false}
       onAction={onAction}
       onOpen={onOpen}
     />,
@@ -66,7 +66,7 @@ function setup(overrides: Partial<TaskRecord> = {}) {
 describe('任务状态与操作', () => {
   it('筛选空态可恢复到全部任务', async () => {
     render(<TaskList tasks={[task]} completed={false} loading={false}
-      onAction={vi.fn()} onOpen={vi.fn()} onResumeLogin={vi.fn()} onClear={vi.fn()} />);
+      onAction={vi.fn()} onOpen={vi.fn()} onLogin={vi.fn()} onResumeLogin={vi.fn()} onClear={vi.fn()} />);
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: '待处理' }));
     expect(screen.getByText('暂无符合筛选的任务')).toBeVisible();
@@ -150,7 +150,7 @@ describe('任务状态与操作', () => {
   it('队列按状态清除停止项，已完成视图清空完成记录', async () => {
     const onClear = vi.fn().mockResolvedValue(undefined);
     const props = { tasks: [{ ...task, state: 'paused' as const }],
-      loading: false, onAction: vi.fn(), onOpen: vi.fn(), onResumeLogin: vi.fn(), onClear };
+      loading: false, onAction: vi.fn(), onOpen: vi.fn(), onLogin: vi.fn(), onResumeLogin: vi.fn(), onClear };
     const { rerender } = render(<TaskList {...props} completed={false} />);
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: '清除已停止' }));
@@ -159,25 +159,30 @@ describe('任务状态与操作', () => {
     expect(onClear).toHaveBeenCalledWith('stopped');
     rerender(<TaskList {...props} tasks={[{ ...task, state: 'completed' }]} completed />);
     await user.click(screen.getByRole('button', { name: '清空记录' }));
+    expect(onClear).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole('button', { name: '确认清空记录' }));
     expect(onClear).toHaveBeenCalledWith('completed');
   });
 
   it('队列清空后筛选复位，空态不误报筛选结果', async () => {
     const props = { completed: false, loading: false, onAction: vi.fn(), onOpen: vi.fn(),
-      onResumeLogin: vi.fn(), onClear: vi.fn() };
+      onLogin: vi.fn(), onResumeLogin: vi.fn(), onClear: vi.fn() };
     const { rerender } = render(<TaskList {...props} tasks={[task]} />);
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: '待处理' }));
     rerender(<TaskList {...props} tasks={[]} />);
     expect(screen.getByText('暂无下载任务')).toBeVisible();
     expect(screen.queryByRole('button', { name: '显示全部任务' })).not.toBeInTheDocument();
+    rerender(<TaskList {...props} tasks={[{ ...task, id: 'incoming' }]} />);
+    expect(screen.getByRole('article')).toHaveAccessibleName('样本，正在下载');
+    expect(screen.getByRole('button', { name: '全部' })).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('已完成列表按完成时间倒序', () => {
     const done = (id: string, title: string, updated_at: number): TaskRecord =>
       ({ ...task, id, state: 'completed', updated_at, item: { ...task.item, title } });
     render(<TaskList tasks={[done('a', '较早', 1), done('b', '较新', 2)]} completed loading={false}
-      onAction={vi.fn()} onOpen={vi.fn()} onResumeLogin={vi.fn()} onClear={vi.fn()} />);
+      onAction={vi.fn()} onOpen={vi.fn()} onLogin={vi.fn()} onResumeLogin={vi.fn()} onClear={vi.fn()} />);
     expect(screen.getAllByRole('article').map((row) => row.getAttribute('aria-label')))
       .toEqual(['较新，已完成', '较早，已完成']);
   });
@@ -198,4 +203,54 @@ it('旧任务中的普通附件只允许 Finder 定位，不提供双击启动',
   expect(onOpen).not.toHaveBeenCalled();
   await user.click(screen.getByRole('button', { name: '显示 样本所在目录' }));
   expect(onOpen).toHaveBeenCalledWith('task-1', true);
+});
+
+it('自动重试留在进行中，待处理项不可从进行中清除或恢复', async () => {
+  const user = userEvent.setup();
+  const onLogin = vi.fn().mockResolvedValue(undefined);
+  const onResumeLogin = vi.fn().mockResolvedValue(undefined);
+  const tasks: TaskRecord[] = [
+    { ...task, state: 'retry_wait', next_retry_at: 1700000000000 },
+    { ...task, id: 'login', state: 'waiting_login', item: { ...task.item, source_url: 'https://www.pixiv.net/artworks/1' } },
+    { ...task, id: 'stopped', state: 'cancelled' },
+  ];
+  render(<TaskList tasks={tasks} completed={false} loading={false} onAction={vi.fn()}
+    onOpen={vi.fn()} onLogin={onLogin} onResumeLogin={onResumeLogin} onClear={vi.fn()} />);
+  await user.click(screen.getByRole('button', { name: '进行中' }));
+  expect(screen.getAllByRole('article')).toHaveLength(1);
+  expect(screen.getByText(/\d+:\d+:\d+ 自动重试/)).toBeVisible();
+  expect(screen.queryByRole('button', { name: '清除已停止' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '已登录，继续' })).not.toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: '待处理' }));
+  expect(screen.getAllByRole('article')).toHaveLength(2);
+  await user.click(screen.getByRole('button', { name: '登录 样本' }));
+  expect(onLogin).toHaveBeenCalledWith(tasks[1].item.source_url);
+  expect(onResumeLogin).not.toHaveBeenCalled();
+  await user.click(screen.getByRole('button', { name: '已登录，继续' }));
+  expect(onResumeLogin).toHaveBeenCalledOnce();
+});
+
+it('搜索成品文件名和平台时隐藏清空入口，Esc 或空结果操作恢复列表', async () => {
+  const user = userEvent.setup();
+  const done = { ...task, state: 'completed' as const };
+  render(<TaskList completed loading={false} tasks={[
+    { ...done, final_path: '/Downloads/Voice-01.m4a' },
+    { ...done, id: 'another', item: { ...task.item, platform: 'bilibili', title: '采访' } },
+  ]} onAction={vi.fn()} onOpen={vi.fn()} onLogin={vi.fn()} onResumeLogin={vi.fn()} onClear={vi.fn()} />);
+  const field = screen.getByRole('searchbox', { name: '搜索下载记录' });
+  expect(field).toHaveAttribute('autocorrect', 'off');
+  await user.type(field, 'voice');
+  expect(screen.getByRole('article')).toHaveAccessibleName('样本，已完成');
+  expect(screen.queryByRole('button', { name: '清空记录' })).not.toBeInTheDocument();
+  await user.keyboard('{Escape}哔哩');
+  expect(screen.getByRole('article')).toHaveAccessibleName('采访，已完成');
+  await user.type(field, '没有结果');
+  await user.click(screen.getByRole('button', { name: '显示全部记录' }));
+  expect(screen.getAllByRole('article')).toHaveLength(2);
+  expect(screen.getByRole('button', { name: '清空记录' })).toBeVisible();
+});
+
+it('直链图片使用可读的来源名称', () => {
+  setup({ item: { ...task.item, platform: 'image', kind: 'image' }, output: { ...task.output, mode: 'original' } });
+  expect(screen.getByText('图片直链 · 图片原件')).toBeVisible();
 });

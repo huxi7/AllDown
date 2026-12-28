@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 useBackend 的快照与刷新入口；依赖 api 的业务与窗口命令；
- *          依赖 ImportPanel、QueueOverview、TaskList、SettingsPanel、Notice、StateView。
- * [OUTPUT]: 默认导出 App 组合根：固定标题栏、保留草稿的页面切换、入队去重提示与键盘快捷键。
+ *          依赖 snapshot 的活跃判定与导入、概览、任务、设置和反馈视图。
+ * [OUTPUT]: 导出 App。协调页面草稿、任务登录、环境检测反馈、入队提示与快捷键。
  * [POS]: 前端唯一组合根。持久状态由 Rust 提供，保留导入和设置草稿。
  *        标题栏展示页面名称，品牌归设置页。下载页由概览格呈现速度，其余页面显示进行中摘要。
  *        连接状态在侧栏底部常驻。
@@ -18,6 +18,7 @@ import ImportPanel from './ImportPanel';
 import { Notice, type NoticeKind } from './Notice';
 import QueueOverview from './QueueOverview';
 import SettingsPanel from './SettingsPanel';
+import { hasLiveWork } from './snapshot';
 import StateView from './StateView';
 import TaskList from './TaskList';
 import { useBackend } from './useBackend';
@@ -94,8 +95,12 @@ export default function App() {
 
   // ---- 稳定回调：只依赖稳定的刷新入口 ----
   const clearTasks = useCallback(async (scope: ClearScope) => {
-    try { await api.clearTasks(scope); await refresh(); } catch (reason) { reportError(reason); }
-  }, [refresh, reportError]);
+    try {
+      const count = await api.clearTasks(scope);
+      await refresh();
+      report('success', scope === 'completed' ? `已清除 ${count} 条记录，文件仍保留` : `已移除 ${count} 个已停止任务`);
+    } catch (reason) { reportError(reason); }
+  }, [refresh, reportError, report]);
 
   const taskAction = useCallback(async (taskId: string, action: TaskAction) => {
     try { await api.taskAction(taskId, action); await refresh(); } catch (reason) { reportError(reason); }
@@ -112,8 +117,16 @@ export default function App() {
   }, [refreshBrowser, report]);
 
   const resumeWaitingLogin = useCallback(async () => {
-    try { await api.resumeWaitingLogin(); await refresh(); } catch (reason) { reportError(reason); }
-  }, [refresh, reportError]);
+    try {
+      await api.resumeWaitingLogin();
+      await Promise.all([refresh(), refreshBrowser()]);
+      report('success', '已重新排队，正在检查登录状态。');
+    } catch (reason) { reportError(reason); }
+  }, [refresh, refreshBrowser, reportError, report]);
+
+  const loginForTask = useCallback(async (url: string) => {
+    try { await openLogin(url); } catch (reason) { reportError(reason); }
+  }, [openLogin, reportError]);
 
   const saveSettings = useCallback(async (settings: Settings) => {
     await api.saveSettings(settings);
@@ -134,7 +147,7 @@ export default function App() {
 
   const status = backend.connectionError ? '引擎连接失败'
     : !connected ? '正在连接引擎'
-      : backend.tools.length ? '下载工具需要检查' : '正在检测下载工具';
+      : backend.toolError || backend.tools.length ? '请在设置中检查下载工具' : '正在检测下载工具';
   const activeSummary = page !== 'downloads' && scheduler && scheduler.active_tasks > 0
     ? `${scheduler.active_tasks} 项进行中${scheduler.throughput_bytes_per_sec > 0 ? ` · ${bytes(scheduler.throughput_bytes_per_sec)}/s` : ''}`
     : null;
@@ -175,7 +188,7 @@ export default function App() {
               onCreated={onCreated}
               onLogin={openLogin}
             />
-            {scheduler && queueTasks.length > 0 && <QueueOverview tasks={queueTasks} scheduler={scheduler}
+            {scheduler && hasLiveWork(backend.snapshot) && <QueueOverview tasks={queueTasks} scheduler={scheduler}
               autoConcurrency={backend.snapshot?.settings.auto_concurrency ?? true} />}
           </div>
           {page !== 'settings' && (
@@ -188,6 +201,7 @@ export default function App() {
                 onReconnect={reconnect}
                 onAction={taskAction}
                 onOpen={openOutput}
+                onLogin={loginForTask}
                 onResumeLogin={resumeWaitingLogin}
                 onClear={clearTasks}
               />
@@ -199,6 +213,8 @@ export default function App() {
                 active={page === 'settings'}
                 settings={backend.snapshot.settings}
                 tools={backend.tools}
+                toolError={backend.toolError}
+                browserError={backend.browserError}
                 browser={backend.browser}
                 scheduler={backend.snapshot.scheduler}
                 onSave={saveSettings}

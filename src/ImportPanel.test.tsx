@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖导入组件、测试 IPC 替身与 DOM 用户操作。
- * [OUTPUT]: 验证图文批选、目录恢复、公开预览、逐类输出、快捷键与登录。
+ * [OUTPUT]: 验证隐藏选择、断连与取消恢复、媒体输出、快捷键及登录。
  * [POS]: 导入流程回归测试，替身仅存在于测试运行期。
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
@@ -51,11 +51,11 @@ function setup() {
   const view = render(
     <ImportPanel defaultDirectory="/Downloads" connected onCreated={onCreated} onLogin={onLogin} />,
   );
-  const setDefaultDirectory = (directory: string) =>
+  const setDefaultDirectory = (directory: string, connected = true) =>
     view.rerender(
       <ImportPanel
         defaultDirectory={directory}
-        connected
+        connected={connected}
         onCreated={onCreated}
         onLogin={onLogin}
       />,
@@ -80,6 +80,41 @@ describe('导入模式与任务创建', () => {
     expect(screen.getByText('含 8 项未显示')).toBeVisible();
     await user.click(screen.getByRole('button', { name: '加入下载队列' }));
     expect(api.createTasks).toHaveBeenCalledWith(items, expect.any(Object));
+  });
+
+  it('可以取消隐藏的勾选，已手动取消的可见项不会被重新选中', async () => {
+    const items = Array.from({ length: 10 }, (_, index) => ({
+      ...item, resource_id: String(index), title: `第 ${index} 讲`, chapter: index < 3 ? '第一章' : '第二章',
+    }));
+    vi.mocked(api.resolve).mockResolvedValue({ ...catalog, items });
+    const { user } = setup();
+    await parse(user);
+    await user.type(screen.getByRole('searchbox'), '第一章');
+    await user.click(screen.getByRole('checkbox', { name: '选择 第 0 讲' }));
+    await user.click(screen.getByRole('button', { name: '取消隐藏项勾选' }));
+    expect(screen.getByText('已选 2 项')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: '加入下载队列' }));
+    expect(api.createTasks).toHaveBeenCalledWith(items.slice(1, 3), expect.any(Object));
+  });
+
+  it('筛选无结果时一次清除类型和关键字，保留原来的勾选', async () => {
+    const items = Array.from({ length: 9 }, (_, index) => ({
+      ...item, resource_id: String(index), title: `第 ${index} 讲`, kind: index ? 'video' : 'audio',
+    }));
+    vi.mocked(api.resolve).mockResolvedValue({ ...catalog, items });
+    const { user } = setup();
+    await parse(user);
+    await user.selectOptions(screen.getByRole('combobox', { name: '筛选类型' }), 'audio');
+    await user.type(screen.getByRole('searchbox'), '第 3 讲');
+    expect(screen.getByRole('button', { name: '加入下载队列' })).toBeDisabled();
+    await user.keyboard('{Meta>}{Enter}{/Meta}');
+    expect(api.createTasks).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: '显示全部资源' }));
+    expect(screen.getByRole('button', { name: '加入下载队列' })).toBeEnabled();
+    expect(screen.getByRole('searchbox')).toHaveValue('');
+    expect(screen.getByRole('combobox', { name: '筛选类型' })).toHaveValue('');
+    expect(screen.getAllByRole('checkbox')).toHaveLength(9);
+    expect(screen.getByText('已选 9 项')).toBeVisible();
   });
 
   it('MP3语音选项显示预计体积并把码率传给后端', async () => {
@@ -330,6 +365,35 @@ describe('导入模式与任务创建', () => {
     finish(catalog);
     await Promise.resolve();
     expect(screen.queryByRole('radio', { name: '视频' })).not.toBeInTheDocument();
+  });
+
+  it('断连时回车不能清空子目录的返回路径', async () => {
+    vi.mocked(api.resolve).mockResolvedValueOnce({ ...catalog, parent_url: 'https://example.com/series' })
+      .mockResolvedValueOnce({ ...catalog, title: '完整课程' });
+    const { user, setDefaultDirectory } = setup();
+    await parse(user);
+    await user.click(screen.getByRole('button', { name: '查看所属课程' }));
+    await screen.findByRole('heading', { name: '完整课程' });
+    setDefaultDirectory('/Downloads', false);
+    await user.click(screen.getByRole('textbox', { name: '资源链接' }));
+    await user.keyboard('{Enter}');
+    expect(api.resolve).toHaveBeenCalledTimes(2);
+    await user.click(screen.getByRole('button', { name: '返回上级目录' }));
+    expect(screen.getByRole('button', { name: '查看所属课程' })).toBeDisabled();
+  });
+
+  it('焦点离开输入框后 Esc 取消下钻，恢复上一层画质和选择', async () => {
+    vi.mocked(api.resolve).mockResolvedValueOnce({ ...catalog, parent_url: 'https://example.com/series' })
+      .mockReturnValueOnce(new Promise<never>(() => {}));
+    const { user } = setup();
+    await parse(user);
+    await user.selectOptions(screen.getByRole('combobox', { name: '视频画质' }), '720');
+    await user.click(screen.getByRole('button', { name: '查看所属课程' }));
+    screen.getByRole('button', { name: '取消解析' }).focus();
+    await user.keyboard('{Escape}');
+    expect(api.cancelResolve).toHaveBeenCalledOnce();
+    expect(screen.getByRole('combobox', { name: '视频画质' })).toHaveValue('720');
+    expect(screen.getByRole('checkbox')).toBeChecked();
   });
 
   it('⌘↩ 直接加入下载队列', async () => {

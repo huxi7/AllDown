@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 contracts 与 media 的媒体标识。
- * [OUTPUT]: 导出状态文案与状态分组、bytes、bytesParts、duration、durationParts、clock、dateTime、displayPath、platformLabel、outputLabel。
+ * [OUTPUT]: 提供任务状态与操作分组、大小、耗时、重试时刻、路径和媒体名称。
  * [POS]: 前端唯一展示格式来源。未知值保留未知含义，组件不自行拼接单位。
  *        *Parts 返回数值与单位，概览格据此排出大号数字与小号单位。
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
@@ -30,7 +30,6 @@ export const pauseStates: TaskState[] = [
   'retry_wait',
 ];
 export const stoppedStates: TaskState[] = ['paused', 'failed', 'cancelled'];
-export const attentionStates: TaskState[] = ['failed', 'paused', 'waiting_login', 'retry_wait'];
 
 type Part = [value: string, unit: string];
 
@@ -61,6 +60,7 @@ export function duration(seconds: number | null): string {
 }
 
 export function platformLabel(platform: string): string {
+  if (platform === 'image') return '图片直链';
   if (/xiaoe|小鹅通/i.test(platform)) return '小鹅通';
   if (/youtube/i.test(platform)) return 'YouTube';
   if (/bilibili/i.test(platform)) return '哔哩哔哩';
@@ -86,6 +86,12 @@ export function clock(seconds: number | null): string {
   const hours = Math.floor(total / 3600);
   const minutes = Math.floor((total % 3600) / 60);
   return hours ? `${hours}:${pad(minutes)}:${pad(total % 60)}` : `${minutes}:${pad(total % 60)}`;
+}
+
+export function retryTime(milliseconds: number): string {
+  return new Date(milliseconds).toLocaleTimeString('zh-CN', {
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
+  });
 }
 
 export function dateTime(milliseconds: number): string {

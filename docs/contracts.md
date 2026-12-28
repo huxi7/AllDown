@@ -15,7 +15,10 @@ audio_quality 接受 original、32、64、96、128、192、320。
 original 音频格式只允许 original 质量。
 指定 32 或 64 kbps 时使用单声道。
 ResolvedItem 的大小、音频码率与各画质体积允许未知。
-TaskRecord.total_bytes 在传输中表示来源流量。
+传输中 total_bytes 表示来源流量。
+完成后 downloaded_bytes 和 total_bytes 都表示成品大小。
+中断恢复核对硬链接身份和成品大小后沿用同一口径。
+retry_wait 的快照取任务退避和同来源冷却中较晚的时刻。
 导入成品预估独立计算，不作为传输进度分母。
 CatalogResult 的 parent_url、parent_title 表示所属课程。
 单课导入只返回该课。用户显式点击后解析所属课程。

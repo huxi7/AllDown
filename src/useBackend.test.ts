@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 useBackend、api 替身与 Vitest 假时钟。
- * [OUTPUT]: 验证快照引用在内容不变时保持稳定，工具检测不随轮询重复执行。
- * [POS]: 轮询性能回归测试，不连接本机引擎。
+ * [OUTPUT]: 验证快照引用、检测频率、错误隔离、超时与重试恢复。
+ * [POS]: 轮询与环境检测回归测试，不连接本机引擎。
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
 import { act, renderHook } from '@testing-library/react';
@@ -48,4 +48,69 @@ it('读取失败后报告连接错误，恢复后清除', async () => {
   await act(() => vi.advanceTimersByTimeAsync(2500));
   expect(result.current.connectionError).toBeNull();
   expect(result.current.snapshot).not.toBeNull();
+});
+
+it('工具和 Chrome 首次检测异常互不影响，分别重试后恢复', async () => {
+  vi.mocked(api.tools).mockRejectedValueOnce(new Error('工具未响应'));
+  vi.mocked(api.browser).mockRejectedValueOnce('Chrome 未响应');
+  const { result } = renderHook(() => useBackend());
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  expect(result.current.toolError).toBe('工具未响应');
+  expect(result.current.browserError).toBe('Chrome 未响应');
+  expect(result.current.connectionError).toBeNull();
+  expect(result.current.snapshot).toEqual(idle);
+
+  await act(() => result.current.refreshTools());
+  expect(result.current.toolError).toBeNull();
+  expect(result.current.tools[0].available).toBe(true);
+  expect(result.current.browserError).toBe('Chrome 未响应');
+  await act(() => result.current.refreshBrowser());
+  expect(result.current.browserError).toBeNull();
+  expect(result.current.browser?.installed).toBe(true);
+});
+
+it('复检空列表和浏览器失败会清除过期状态，窗口激活时再次检测', async () => {
+  const { result } = renderHook(() => useBackend());
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  vi.mocked(api.tools).mockResolvedValueOnce([]);
+  vi.mocked(api.browser).mockRejectedValueOnce(new Error('无法检测'));
+  await act(() => result.current.refreshTools());
+  await act(() => result.current.refreshBrowser());
+  expect(result.current.toolError).toBe('未收到工具列表。');
+  expect(result.current.tools).toEqual([]);
+  expect(result.current.browser).toBeNull();
+  await act(async () => { window.dispatchEvent(new Event('focus')); });
+  expect(result.current.toolError).toBeNull();
+  expect(result.current.browserError).toBeNull();
+  expect(result.current.tools).toHaveLength(1);
+  expect(result.current.browser?.installed).toBe(true);
+});
+
+it('无响应的环境检测超时后退出等待，Chrome 下次轮询可以恢复', async () => {
+  vi.mocked(api.tools).mockReturnValueOnce(new Promise<never>(() => {}));
+  vi.mocked(api.browser).mockReturnValueOnce(new Promise<never>(() => {}));
+  const { result } = renderHook(() => useBackend());
+  await act(() => vi.advanceTimersByTimeAsync(10000));
+  expect(result.current.browserError).toContain('超时');
+  await act(() => vi.advanceTimersByTimeAsync(55000));
+  expect(result.current.toolError).toContain('超时');
+  expect(result.current.browserError).toBeNull();
+});
+
+it('旧检测迟到的失败不会覆盖手动重试的成功', async () => {
+  let failTools!: (reason: Error) => void;
+  let failBrowser!: (reason: Error) => void;
+  vi.mocked(api.tools).mockReturnValueOnce(new Promise<never>((_, reject) => { failTools = reject; }));
+  vi.mocked(api.browser).mockReturnValueOnce(new Promise<never>((_, reject) => { failBrowser = reject; }));
+  const { result } = renderHook(() => useBackend());
+  await act(() => result.current.refreshTools());
+  await act(() => result.current.refreshBrowser());
+  await act(async () => {
+    failTools(new Error('旧工具错误'));
+    failBrowser(new Error('旧 Chrome 错误'));
+  });
+  expect(result.current.toolError).toBeNull();
+  expect(result.current.browserError).toBeNull();
+  expect(result.current.tools[0].available).toBe(true);
+  expect(result.current.browser?.installed).toBe(true);
 });

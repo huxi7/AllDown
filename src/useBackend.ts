@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 api 的快照、工具与浏览器状态命令；依赖 snapshot 的 shareEqual 与 pollDelay。
- * [OUTPUT]: 导出 useBackend，提供快照、工具、浏览器、连接错误与 refresh、refreshTools、refreshBrowser。
- * [POS]: 前端唯一轮询者。串行读取权威快照，按活跃度调整节奏，卸载后丢弃异步响应。
+ * [OUTPUT]: 导出 useBackend，分别返回队列、工具、Chrome 的数据、错误与刷新入口。
+ * [POS]: 前端唯一轮询者。快照串行读取，环境检测限时并丢弃迟到结果。
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -10,12 +10,26 @@ import type { BrowserStatus, QueueSnapshot, ToolStatus } from './contracts';
 import { pollDelay, shareEqual } from './snapshot';
 
 const BROWSER_INTERVAL_MS = 15000;
+// Chrome 检测在下一轮前结束。工具检测为后端 60 秒上限留出 IPC 时间。
+const BROWSER_TIMEOUT_MS = 10000;
+const TOOLS_TIMEOUT_MS = 65000;
+
+async function timedProbe<T>(request: Promise<T>, deadline: number): Promise<T> {
+  let timer = 0;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = window.setTimeout(() => reject(new Error('检测超时，请重试。')), deadline);
+  });
+  try { return await Promise.race([request, timeout]); }
+  finally { window.clearTimeout(timer); }
+}
 
 export function useBackend() {
   const [snapshot, setSnapshot] = useState<QueueSnapshot | null>(null);
   const [tools, setTools] = useState<ToolStatus[]>([]);
   const [browser, setBrowser] = useState<BrowserStatus | null>(null);
   const [connectionError, setConnectionError] = useState<string | null>(null);
+  const [toolError, setToolError] = useState<string | null>(null);
+  const [browserError, setBrowserError] = useState<string | null>(null);
   const mounted = useRef(false);
   const generation = useRef(0);
   const toolSequence = useRef(0);
@@ -55,21 +69,33 @@ export function useBackend() {
     const currentGeneration = generation.current;
     const sequence = ++toolSequence.current;
     try {
-      const next = await api.tools();
+      const next = await timedProbe(api.tools(), TOOLS_TIMEOUT_MS);
+      if (!next.length) throw new Error('未收到工具列表。');
       if (!mounted.current || currentGeneration !== generation.current || sequence !== toolSequence.current) return;
-      latest.current.toolsHealthy = next.length > 0 && next.every((tool) => tool.available);
+      latest.current.toolsHealthy = next.every((tool) => tool.available);
+      setToolError(null);
       setTools((current) => shareEqual(current, next));
-    } catch { /* 保留上次结果，侧栏状态继续提示检查 */ }
+    } catch (error) {
+      if (!mounted.current || currentGeneration !== generation.current || sequence !== toolSequence.current) return;
+      latest.current.toolsHealthy = false;
+      setTools([]);
+      setToolError(errorMessage(error) || '无法读取工具状态。');
+    }
   }, []);
 
   const refreshBrowser = useCallback(async () => {
     const currentGeneration = generation.current;
     const sequence = ++browserSequence.current;
     try {
-      const next = await api.browser();
+      const next = await timedProbe(api.browser(), BROWSER_TIMEOUT_MS);
       if (!mounted.current || currentGeneration !== generation.current || sequence !== browserSequence.current) return;
+      setBrowserError(null);
       setBrowser((current) => shareEqual(current, next));
-    } catch { /* 浏览器状态只作提示，失败时保留上次结果 */ }
+    } catch (error) {
+      if (!mounted.current || currentGeneration !== generation.current || sequence !== browserSequence.current) return;
+      setBrowser(null);
+      setBrowserError(errorMessage(error) || '无法读取 Chrome 状态。');
+    }
   }, []);
 
   useEffect(() => {
@@ -104,5 +130,5 @@ export function useBackend() {
     };
   }, [refresh, refreshTools, refreshBrowser]);
 
-  return { snapshot, tools, browser, connectionError, refresh, refreshTools, refreshBrowser };
+  return { snapshot, tools, browser, connectionError, toolError, browserError, refresh, refreshTools, refreshBrowser };
 }

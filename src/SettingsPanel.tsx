@@ -1,8 +1,8 @@
 /**
- * [INPUT]: 依赖 api 的选目录命令与 errorMessage；依赖 contracts 的设置、浏览器、调度与工具类型；
+ * [INPUT]: 依赖 api 的选目录与登录恢复命令。App 提供下载设置、调度与环境检测结果。
  *          依赖共享 Select、Notice、assets 的浅深色应用图标与 package.json 的版本。
  *          应用身份只在本页顶部展示，标题栏保留页面名称。
- * [OUTPUT]: 导出 SettingsPanel（memo）。提供可还原的设置草稿、并发上限、网站登录、工具状态。
+ * [OUTPUT]: 导出 SettingsPanel（memo）。提供设置草稿、网站登录及环境复检。
  * [POS]: 设置页视图。每组设置是一个圆角列表，名称与说明在左，控制在右。
  *        草稿覆盖后端设置，提交成功后才成为默认配置。保存栏吸附在正文底部，
  *        就地呈现未保存、保存中、已保存与失败；登录错误紧随登录输入。页面可见时 ⌘S 保存。
@@ -32,9 +32,10 @@ const LOGIN_SITES = [
   ['Niconico', 'www.nicovideo.jp'], ['Reddit', 'www.reddit.com'],
 ];
 
-function SettingsPanel({ active, settings, tools, browser, scheduler, onSave, onLogin, onRefresh }: {
+function SettingsPanel({ active, settings, tools, browser, toolError, browserError, scheduler, onSave, onLogin, onRefresh }: {
   active: boolean;
   settings: Settings; tools: ToolStatus[]; browser: BrowserStatus | null; scheduler: SchedulerStatus;
+  toolError: string | null; browserError: string | null;
   onSave: (settings: Settings) => Promise<void>; onLogin: (url: string) => Promise<void>; onRefresh: () => Promise<void>;
 }) {
   const [changes, setChanges] = useState<Partial<Settings>>({});
@@ -50,6 +51,7 @@ function SettingsPanel({ active, settings, tools, browser, scheduler, onSave, on
   const [site, setSite] = useState('');
   const [opened, setOpened] = useState(false);
   const loginUrl = site || shopUrl.trim();
+  const canLogin = !!loginUrl && !busy && !browserError && !!browser?.installed;
   const valid = !!draft.output_directory && Number.isInteger(draft.max_concurrency) && draft.max_concurrency >= 1 && draft.max_concurrency <= 8;
 
   useEffect(() => {
@@ -65,6 +67,10 @@ function SettingsPanel({ active, settings, tools, browser, scheduler, onSave, on
   }
   async function chooseDirectory() { const directory = await api.chooseDirectory(); if (directory) change({ output_directory: directory }); }
   async function save() { await onSave(draft); setChanges({}); setSaved(true); }
+  function resetLogin() {
+    setOpened(false);
+    if (error?.scope === 'login') setError(null);
+  }
 
   // ---- ⌘S：只在设置页可见、草稿有效且空闲时保存 ----
   const saveShortcut = useRef<() => void>(() => {});
@@ -80,8 +86,15 @@ function SettingsPanel({ active, settings, tools, browser, scheduler, onSave, on
     return () => window.removeEventListener('keydown', onKey);
   }, [active]);
 
-  const browserLabel = browser?.running ? browser.message : browser?.installed ? 'Chrome 可用' : browser ? '需要安装 Chrome' : '正在检测';
-  const BrowserIcon = browser?.running || browser?.installed ? CircleCheck : CircleAlert;
+  const browserLabel = browserError ? 'Chrome 检测失败' : browser?.running ? browser.message
+    : browser?.installed ? 'Chrome 可用' : browser ? '需要安装 Chrome' : '正在检测';
+  const browserReady = !browserError && (browser?.running || browser?.installed);
+  const BrowserIcon = browserReady ? CircleCheck : CircleAlert;
+  const toolWarning = toolError ? '检测失败' : tools.some((tool) => !tool.available) ? '部分工具不可用' : null;
+  const details = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    if (toolWarning && details.current) details.current.open = true;
+  }, [toolWarning]);
   const loginError = error?.scope === 'login' ? error.message : null;
   const saveError = error?.scope === 'save' ? error.message : null;
   const pageError = error && error.scope !== 'login' && error.scope !== 'save' ? error.message : null;
@@ -105,7 +118,7 @@ function SettingsPanel({ active, settings, tools, browser, scheduler, onSave, on
       <div className="setting-row">
         <div className="setting-copy">
           <div className="setting-name">保存位置</div>
-          <p className="setting-description">新导入默认保存到这里，单次导入可另选目录</p>
+          <p className="setting-description">导入时可另选文件夹</p>
         </div>
         <div className="destination">
           <FolderOpen aria-hidden="true" />
@@ -117,7 +130,7 @@ function SettingsPanel({ active, settings, tools, browser, scheduler, onSave, on
       <label className="setting-row">
         <span className="setting-copy">
           <span className="setting-name">自动调节并发</span>
-          <span className="setting-description">根据下载速度调整同时下载的任务数</span>
+          <span className="setting-description">按网速调整同时下载的任务数</span>
         </span>
         <span className="switch">
           <input type="checkbox" role="switch" aria-label="自动调节并发" checked={draft.auto_concurrency} disabled={!!busy}
@@ -127,7 +140,7 @@ function SettingsPanel({ active, settings, tools, browser, scheduler, onSave, on
       <label className="setting-row">
         <span className="setting-copy">
           <span className="setting-name">{draft.auto_concurrency ? '最多同时下载' : '同时下载'}</span>
-          <span className="setting-description">{draft.auto_concurrency ? '自动调节不会超过此上限' : '始终按此数量同时下载'}</span>
+          <span className="setting-description">{draft.auto_concurrency ? '自动调节的上限' : '多出的任务排队等待'}</span>
         </span>
         <Select aria-label="最大任务并发" value={draft.max_concurrency} disabled={!!busy}
           onChange={(event) => change({ max_concurrency: Number(event.target.value) })}>
@@ -141,22 +154,25 @@ function SettingsPanel({ active, settings, tools, browser, scheduler, onSave, on
       <div className="setting-row">
         <div className="setting-copy">
           <div className="setting-name">网站登录</div>
-          <p className="setting-description">各网站使用 AllDown 专属的 Chrome 资料</p>
+          <p className="setting-description">登录信息保存在 AllDown 专用 Chrome 中</p>
+          {browserError && <p className="field-error" role="alert">{browserError}</p>}
         </div>
         <span className="setting-status" role="status">
-          <BrowserIcon className={browser?.running || browser?.installed ? 'ready' : 'idle'} aria-hidden="true" />
+          <BrowserIcon className={browserReady ? 'ready' : browserError ? 'missing' : 'idle'} aria-hidden="true" />
           <span title={browserLabel}>{browserLabel}</span>
+          {browserError && <button type="button" className="button secondary" aria-label="重新检测 Chrome"
+            disabled={!!busy} onClick={() => void perform('refresh', onRefresh)}>重新检测</button>}
         </span>
       </div>
       <form className="setting-row stacked" onSubmit={(event) => {
         event.preventDefault();
-        if (loginUrl && !busy && browser?.installed) void perform('login', async () => {
+        if (canLogin) void perform('login', async () => {
           await onLogin(loginUrl); setOpened(true);
         });
       }}>
         <div className="login-form">
           <Select aria-label="登录网站" value={site} disabled={!!busy}
-            onChange={(event) => { setSite(event.target.value); if (loginError) setError(null); }}>
+            onChange={(event) => { setSite(event.target.value); resetLogin(); }}>
             <option value="">小鹅通</option>
             {LOGIN_SITES.map(([name, host]) => <option key={host} value={`https://${host}/`}>{name}</option>)}
           </Select>
@@ -165,15 +181,15 @@ function SettingsPanel({ active, settings, tools, browser, scheduler, onSave, on
             <label className="sr-only" htmlFor="shop-url">店铺或课程链接</label>
             <input id="shop-url" className="field-input" placeholder="店铺或课程链接" value={shopUrl}
               aria-invalid={loginError ? true : undefined} aria-describedby={loginError ? 'shop-url-error' : undefined}
-              onChange={(event) => { setShopUrl(event.target.value); if (loginError) setError(null); }}
-              spellCheck={false} autoCapitalize="off" autoComplete="off" disabled={!!busy} />
+              onChange={(event) => { setShopUrl(event.target.value); resetLogin(); }}
+              spellCheck={false} autoCorrect="off" autoCapitalize="off" autoComplete="off" disabled={!!busy} />
           </div>}
-          <button type="submit" className="button secondary" disabled={!loginUrl || !!busy || !browser?.installed}>
+          <button type="submit" className="button secondary" disabled={!canLogin}>
             {busy === 'login' && <LoaderCircle className="spinner" aria-hidden="true" />}打开登录
           </button>
         </div>
         {opened && <div className="auth-actions">
-          <span className="setting-description">登录后关闭专属窗口，继续等待登录的任务。</span>
+          <span className="setting-description">完成登录将关闭专用窗口并继续所有等待登录的任务。</span>
           <button type="button" className="button" disabled={!!busy} onClick={() => void perform('login', async () => {
             await api.resumeWaitingLogin(); setOpened(false); await onRefresh();
           })}>完成登录</button>
@@ -182,23 +198,26 @@ function SettingsPanel({ active, settings, tools, browser, scheduler, onSave, on
       </form>
     </div>
 
-    <details className="tool-details">
-      <summary><ChevronRight aria-hidden="true" />下载工具</summary>
+    <details className="tool-details" ref={details}>
+      <summary><ChevronRight aria-hidden="true" />下载工具{toolWarning && <span className="badge danger">{toolWarning}</span>}</summary>
       <div className="card settings-list">
         <div className="setting-row">
           <div className="setting-copy">
             <div className="setting-name">当前运行</div>
-            <p className="setting-description">分片数由队列按总连接预算分配</p>
+            <p className="setting-description">队列自动分配分片数</p>
           </div>
           <span className="setting-status numeric">{scheduler.active_tasks} 个任务 · 每任务 {scheduler.fragment_concurrency} 路分片</span>
         </div>
         <div className="setting-row">
-          <div className="setting-copy"><div className="setting-name">工具状态</div></div>
+          <div className="setting-copy">
+            <div className="setting-name">工具状态</div>
+            {toolError && <p className="field-error" role="alert">{toolError}</p>}
+          </div>
           <button type="button" className="icon-button" title="重新检测工具"
             aria-label="重新检测工具" disabled={!!busy} onClick={() => void perform('refresh', onRefresh)}>
             <RefreshCw size={14} className={busy === 'refresh' ? 'spinner' : ''} /></button>
         </div>
-        {!tools.length && <div className="setting-row"><span className="setting-description">正在检测</span></div>}
+        {!tools.length && !toolError && <div className="setting-row"><span className="setting-description">正在检测</span></div>}
         {tools.map((tool) => <div className="setting-row" key={tool.name}>
           <div className="setting-copy">
             <div className="setting-name">{tool.name}</div>
@@ -212,17 +231,19 @@ function SettingsPanel({ active, settings, tools, browser, scheduler, onSave, on
       </div>
     </details>
 
-    {(dirty || saved) && <div className="save-bar" role="region" aria-label="未保存的更改">
-      {saveError ? <span className="save-status error" role="alert"><CircleX aria-hidden="true" />{saveError}</span>
-        : dirty ? <span className="save-status" role="status"><CircleAlert aria-hidden="true" />有未保存的更改</span>
-          : <span className="save-status success" role="status"><CircleCheck aria-hidden="true" />设置已保存</span>}
-      {dirty && <>
-        <button type="button" className="button secondary" disabled={!!busy} onClick={() => { setChanges({}); setSaved(false); setError(null); }}>还原</button>
-        <button type="button" className="button primary" disabled={!valid || !!busy} onClick={() => void perform('save', save)}>
-          {busy === 'save' && <LoaderCircle className="spinner" aria-hidden="true" />}{busy === 'save' ? '保存中' : '保存更改'}
-          {busy !== 'save' && <kbd className="kbd" aria-hidden="true">⌘S</kbd>}
-        </button>
-      </>}
+    {(dirty || saved) && <div className="save-dock">
+      <div className="save-bar" role="region" aria-label={dirty ? '未保存的更改' : '已保存的设置'}>
+        {saveError ? <span className="save-status error" role="alert"><CircleX aria-hidden="true" />{saveError}</span>
+          : dirty ? <span className="save-status" role="status"><CircleAlert aria-hidden="true" />有未保存的更改</span>
+            : <span className="save-status success" role="status"><CircleCheck aria-hidden="true" />设置已保存</span>}
+        {dirty && <>
+          <button type="button" className="button secondary" disabled={!!busy} onClick={() => { setChanges({}); setSaved(false); setError(null); }}>还原</button>
+          <button type="button" className="button primary" disabled={!valid || !!busy} onClick={() => void perform('save', save)}>
+            {busy === 'save' && <LoaderCircle className="spinner" aria-hidden="true" />}{busy === 'save' ? '保存中' : '保存更改'}
+            {busy !== 'save' && <kbd className="kbd" aria-hidden="true">⌘S</kbd>}
+          </button>
+        </>}
+      </div>
     </div>}
   </section>;
 }

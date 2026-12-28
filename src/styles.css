@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 design/tokens.css、design/extensions.css、design/components.css；
  *          依赖 App、ImportPanel、TaskList、QueueOverview、SettingsPanel 的语义类名。
- * [OUTPUT]: 引入设计层，提供窗口骨架、侧栏、标题栏，以及下载、已完成、设置三页布局与按内容切换的图集网格。
+ * [OUTPUT]: 组合窗口、导入目录、输出选项、队列、成品搜索与分组设置。
  * [POS]: 前端样式入口。原子组件在 design/components.css，本文件只写页面组合，不定义新视觉值。
  *        标题栏固定 52 点，正文独立滚动；内容最大宽度 1200，标题与正文共用同一水平内距。
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
@@ -39,6 +39,7 @@ body { min-width: var(--window-min-width); overflow: hidden; }
   --surface-fill: var(--surface-elevated); --surface-shadow: var(--shadow-segment);
   color: var(--text-primary); font-weight: var(--weight-medium);
 }
+.nav-item[aria-current] > svg { color: var(--brand); }
 .nav-item:active { transform: scale(var(--scale-pressed)); }
 .nav-count {
   display: inline-flex; align-items: center; gap: var(--space-6); margin-left: auto;
@@ -86,13 +87,22 @@ body { min-width: var(--window-min-width); overflow: hidden; }
  *   目录、配置与底栏的分隔线贴住卡片左右边缘，内容与卡片内距对齐。
  * ==================================================================== */
 .import-card { margin-bottom: var(--space-20); padding: var(--space-16); }
-.url-form { display: flex; align-items: center; gap: var(--space-8); }
+.url-form { display: flex; align-items: center; gap: var(--space-10); }
+.url-form > .button { padding-inline: var(--space-12); }
 .url-form > .field { flex: 1; height: auto; min-height: var(--control-height); }
+.url-form > .field:focus-within > svg { color: var(--brand); }
+.url-form textarea.field-input::placeholder { color: var(--text-muted); }
 .url-form textarea.field-input {
   height: auto; resize: none; overflow: auto; padding-block: var(--space-3); margin: 0;
   font-family: inherit; line-height: var(--line-height-body); scrollbar-width: none;
 }
 .url-form textarea.field-input::-webkit-scrollbar { display: none; }
+.import-hint {
+  display: flex; align-items: center; justify-content: space-between; margin-top: var(--space-9);
+  color: var(--text-muted); font-size: var(--font-size-caption);
+}
+.import-hint kbd { font: inherit; color: var(--text-secondary); }
+.import-hint kbd + kbd { margin-left: var(--space-10); }
 .import-card > .note, .catalog > .note { margin-top: var(--space-12); }
 .catalog-loading, .catalog {
   margin: var(--space-16) calc(-1 * var(--space-16)) 0; padding: var(--space-12) var(--space-16) 0;
@@ -121,15 +131,17 @@ body { min-width: var(--window-min-width); overflow: hidden; }
 }
 .parent-course > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .catalog-list {
-  max-height: var(--catalog-max-height); margin: var(--space-12) calc(-1 * var(--space-16)) 0; overflow-y: auto;
+  max-height: min(var(--catalog-max-height), 34vh); margin: var(--space-12) calc(-1 * var(--space-16)) 0; overflow-y: auto;
   border-block: var(--border-width) solid var(--border-divider); overscroll-behavior: contain;
 }
+.catalog:has(.audio-quality) .catalog-list { max-height: min(var(--catalog-max-height), 28vh); }
 .catalog-item {
   display: flex; align-items: center; gap: var(--space-9);
   min-height: var(--row-compact-height); padding: var(--space-5) var(--space-16);
   transition: background-color var(--duration-fast) var(--ease-css-ease);
 }
 .catalog-item + .catalog-item { border-top: var(--border-width) solid var(--border-divider); }
+.catalog-item:not(.unavailable, .thumbnail-tile):hover { background: var(--surface-inset); }
 .catalog-item:active:not(.unavailable) { background: var(--surface-inset); }
 .catalog-item .row-title { font-weight: var(--weight-regular); }
 .catalog-item:not(.checked) .row-title { color: var(--text-secondary); }
@@ -142,11 +154,13 @@ body { min-width: var(--window-min-width); overflow: hidden; }
 .catalog-facts > span { min-width: var(--task-fact-width); text-align: right; }
 .catalog-kind { flex: none; width: var(--space-14); height: var(--space-14); color: var(--text-muted); }
 .catalog-kind > svg { width: 100%; height: 100%; }
-.image-preview { display: contents; }
-.image-preview img {
-  flex: none; width: var(--space-40); height: var(--space-40); object-fit: cover;
+.image-preview {
+  display: grid; place-items: center; flex: none; width: var(--space-40); height: var(--space-40);
+  color: var(--text-muted); background: var(--surface-inset);
   mask: var(--squircle-mask) center / contain no-repeat;
 }
+.image-preview img { width: 100%; height: 100%; min-height: 0; min-width: 0; object-fit: cover; }
+.image-preview > svg { width: var(--icon-size); height: var(--icon-size); }
 .catalog-item.navigate { width: 100%; text-align: left; }
 .catalog-item.navigate:focus-visible { outline-offset: calc(-1 * var(--focus-width)); }
 .catalog-item.navigate:hover { background: var(--surface-control); }
@@ -161,23 +175,31 @@ body { min-width: var(--window-min-width); overflow: hidden; }
   min-width: 0; align-content: start; padding: 0; border: none;
 }
 .thumbnail-tile .image-preview {
-  display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); grid-column: 1 / -1; grid-row: 1; place-items: center;
-  width: 100%; aspect-ratio: 1; color: var(--text-muted); background: var(--surface-inset);
-  mask: var(--squircle-mask) center / contain no-repeat;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr); grid-column: 1 / -1; grid-row: 1;
+  width: 100%; height: auto; aspect-ratio: 1;
 }
-.thumbnail-tile .image-preview img { width: 100%; height: 100%; min-height: 0; min-width: 0; mask: none; }
 .thumbnail-tile .row-title { font-size: var(--font-size-caption); }
 .thumbnail-tile .catalog-kind, .thumbnail-tile .catalog-facts { display: none; }
 .thumbnail-tile.checked .row-title { color: var(--brand); font-weight: var(--weight-medium); }
 .thumbnail-tile:not(.checked) .image-preview { opacity: var(--opacity-disabled); }
-.catalog-empty { padding: var(--space-20); color: var(--text-secondary); text-align: center; }
+.catalog-empty {
+  display: flex; justify-content: center; align-items: center; gap: var(--space-12);
+  padding: var(--space-20); color: var(--text-secondary);
+}
 
-.output-config { margin: 0 calc(-1 * var(--space-16)); }
+.output-config {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 0 calc(-1 * var(--space-16));
+}
 .config-row {
+  grid-column: 1 / -1;
   display: flex; align-items: center; justify-content: space-between; gap: var(--space-14);
   min-width: 0; min-height: var(--row-compact-height); margin: 0; padding: var(--space-5) var(--space-16);
   border: 0; border-bottom: var(--border-width) solid var(--border-divider);
 }
+.output-config fieldset, .output-config fieldset + label { grid-column: auto; }
+.output-config fieldset + label { border-left: var(--border-width) solid var(--border-divider); }
+.config-row > span:first-child { flex: none; }
 .config-row:disabled .segmented { opacity: var(--opacity-disabled); }
 .destination { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-6); min-width: 0; color: var(--text-secondary); font-size: var(--font-size-small); }
 .destination > svg { flex: none; width: var(--space-14); height: var(--space-14); color: var(--text-muted); }
@@ -188,9 +210,12 @@ body { min-width: var(--window-min-width); overflow: hidden; }
   display: flex; align-items: center; justify-content: space-between; gap: var(--space-12); margin-top: var(--space-12);
 }
 .selection-hint {
-  display: flex; flex-wrap: wrap; gap: var(--space-4) var(--space-12); color: var(--text-secondary);
+  display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-4) var(--space-12); color: var(--text-secondary);
   font-size: var(--font-size-caption); font-variant-numeric: tabular-nums;
 }
+.hidden-selection { display: inline-flex; align-items: center; gap: var(--space-2); }
+.hidden-selection .button { color: var(--brand); font-size: inherit; }
+.catalog-footer .button.primary { padding-inline: var(--space-10); }
 .selection-count { color: var(--text-primary); font-weight: var(--weight-medium); }
 
 /* ======================================================================
@@ -208,8 +233,15 @@ body { min-width: var(--window-min-width); overflow: hidden; }
 .queue-heading h2 { font-weight: var(--weight-semibold); }
 .queue-heading span { color: var(--text-muted); font-size: var(--font-size-caption); font-variant-numeric: tabular-nums; }
 .queue-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-8); }
+.queue-tools .search { width: var(--search-width); }
 .queue > .note { margin-bottom: var(--space-10); }
 .queue-list { padding: var(--border-width); }
+.empty-media { display: flex; align-items: center; gap: var(--space-4); margin-bottom: var(--space-14); }
+.empty-media > svg { width: var(--space-24); height: var(--space-24); stroke-width: 1.5; color: var(--text-faint); }
+.empty-media > svg:nth-child(2) { width: var(--space-32); height: var(--space-32); color: var(--brand); }
+.empty-media > svg:first-child { transform: rotate(-12deg); }
+.empty-media > svg:last-child { transform: rotate(12deg); }
+.empty-media ~ p { font-size: var(--font-size-small); }
 .queue-loading { display: grid; }
 .queue-loading .loading-caption {
   padding: var(--space-10); border-top: var(--border-width) solid var(--border-divider); text-align: center;
@@ -239,6 +271,7 @@ body { min-width: var(--window-min-width); overflow: hidden; }
   margin-top: var(--space-4); color: var(--danger); font-size: var(--font-size-caption);
   line-height: var(--line-height-hint); overflow-wrap: anywhere; user-select: text;
 }
+.task-error.guidance { color: var(--text-secondary); }
 
 /* ======================================================================
  * 设置：分组标签 + 同一圆角列表；名称与说明在左，控制在右
@@ -262,11 +295,11 @@ body { min-width: var(--window-min-width); overflow: hidden; }
 .settings-list { padding: var(--border-width); }
 .setting-row {
   display: flex; align-items: center; justify-content: space-between; gap: var(--space-14);
-  min-height: var(--row-height); padding: var(--space-12) var(--space-12) var(--space-12) var(--space-14);
+  min-height: var(--row-height); padding: var(--space-9) var(--space-12) var(--space-9) var(--space-14);
 }
 .setting-row + .setting-row { border-top: var(--border-width) solid var(--border-divider); }
 .setting-row.stacked { display: block; }
-.setting-copy { min-width: 0; }
+.setting-copy { display: flex; flex-direction: column; min-width: 0; }
 .setting-name { font-weight: var(--weight-medium); }
 .setting-description { margin-top: var(--space-3); color: var(--text-secondary); font-size: var(--font-size-caption); overflow-wrap: anywhere; }
 .setting-row:not(.stacked) > :last-child:not(.setting-copy) { flex: none; max-width: 60%; }
@@ -294,17 +327,23 @@ body { min-width: var(--window-min-width); overflow: hidden; }
 .tool-details[open] > summary > svg { transform: rotate(90deg); }
 .tool-details > summary:hover { color: var(--text-secondary); }
 
+.page-content:has(.page-view:not([hidden]) .save-dock) { scroll-padding-bottom: var(--space-72); }
+.page-content:has(.page-view:not([hidden]) .save-dock) + .toast-region { bottom: var(--space-72); }
+.save-dock {
+  position: sticky; bottom: calc(-1 * var(--space-24)); z-index: 4;
+  padding-block: var(--space-12) var(--space-16); margin-bottom: calc(-1 * var(--space-24));
+  background: var(--surface-base);
+}
 .save-bar {
   --surface-radius: var(--radius-11); --surface-fill: var(--surface-glass); --surface-shadow: var(--shadow-popover);
-  position: sticky; bottom: var(--space-16); z-index: 4;
   display: flex; align-items: center; justify-content: flex-end; gap: var(--space-8);
-  margin-top: var(--space-16); padding: var(--space-8) var(--space-8) var(--space-8) var(--space-14);
+  padding: var(--space-8) var(--space-8) var(--space-8) var(--space-14);
   animation: fade-in var(--duration-popover-fade) var(--ease-fade-out), rise-in var(--duration-slow) var(--ease-out);
 }
 .save-bar::after { -webkit-backdrop-filter: var(--blur-popover); backdrop-filter: var(--blur-popover); }
 .save-status {
   display: inline-flex; align-items: center; gap: var(--space-6); margin-right: auto; min-width: 0;
-  color: var(--text-secondary); font-size: var(--font-size-small);
+  color: var(--text-secondary); font-size: var(--font-size-small); overflow-wrap: anywhere;
 }
 .save-status > svg { flex: none; width: var(--space-14); height: var(--space-14); color: var(--warning); }
 .save-status.success > svg { color: var(--success); }

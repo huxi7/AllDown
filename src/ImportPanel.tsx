@@ -1,14 +1,14 @@
 /**
  * [INPUT]: 依赖 api 的解析、建任务与选目录命令；依赖 estimates 的预估规则、format 的格式函数；
  *          依赖 media 的原件和导航判定、Select、Segmented 与 Notice。
- * [OUTPUT]: 导出 ImportPanel。提供批量展开图文、目录导航、选图、逐类输出与大小预估。
+ * [OUTPUT]: 导出 ImportPanel。提供批量展开图文、目录导航、筛选选择、逐类输出与大小预估。
  * [POS]: 下载页唯一导入入口。分享文案独立于导航目标，图集与混合列表复用选择状态。
  *        主动作随选择切换为解析链接、展开所选图文或加入队列。
  *        解析可取消：编辑链接、Esc 或取消按钮都会丢弃迟到结果；解析期间显示保留行结构的骨架。
- *        筛选后全选只作用于可见条目；Shift 点击按可见顺序连选；⌘↩ 加入队列。
+ *        全选只作用于可见条目，隐藏选择可单独移除。下载页响应 Esc 与 ⌘↩。
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
+import { memo, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { ArrowLeft, ArrowRight, Download, FolderOpen, Headphones, Images, Link2, LoaderCircle, Search, Video, X } from 'lucide-react';
 import { api, errorMessage, loginTarget } from './api';
 import type { CatalogResult, OutputMode, ResolvedItem } from './contracts';
@@ -130,8 +130,10 @@ function ImportPanel({ defaultDirectory, connected, throughput = 0, inputRef: ex
   }), [effectiveMode, quality, audioFormat, audioQuality]);
   const estimate = useMemo(() => estimateTotal(selectedItems, output), [selectedItems, output]);
   const eta = useMemo(() => estimateDownloadSeconds(selectedItems, output, throughput), [selectedItems, output, throughput]);
-  const canCreate = connected && !!directory && !posts.length && selectedItems.length > 0 && selectedItems.length <= MAX_TASKS && !creating && !choosingDirectory;
-  const canExpand = connected && posts.length > 0 && posts.length <= MAX_POSTS && !creating && !choosingDirectory;
+  const ready = connected && !resolving && !creating && !choosingDirectory && !loggingIn;
+  const hasResults = filteredItems.length > 0;
+  const canCreate = ready && hasResults && !!directory && !posts.length && selectedItems.length > 0 && selectedItems.length <= MAX_TASKS;
+  const canExpand = ready && hasResults && posts.length > 0 && posts.length <= MAX_POSTS;
   const hiddenSelectedCount = selected.size - filteredItems.filter(({ index }) => selected.has(index)).length;
   const allVisibleSelected = visibleAvailable.length > 0 && visibleAvailable.every((index) => selected.has(index));
   const searching = search.trim().length > 0 || !!kind;
@@ -144,9 +146,11 @@ function ImportPanel({ defaultDirectory, connected, throughput = 0, inputRef: ex
 
   // ---- 解析：序号递增即作废迟到结果 ----
   function invalidateRequest() {
-    requestSequence.current += 1;
+    const sequence = ++requestSequence.current;
     if (activeRequest.current) {
-      void api.cancelResolve(activeRequest.current).catch(() => setError('无法通知后台停止解析，已忽略本次结果。'));
+      void api.cancelResolve(activeRequest.current).catch(() => {
+        if (sequence === requestSequence.current) setError('无法通知后台停止解析，已忽略本次结果。');
+      });
       activeRequest.current = null;
     }
     setResolving(false);
@@ -159,11 +163,12 @@ function ImportPanel({ defaultDirectory, connected, throughput = 0, inputRef: ex
   }
 
   function cancelResolve() {
-    invalidateRequest();
-    inputRef.current?.focus();
+    if (location) goBack();
+    else { invalidateRequest(); inputRef.current?.focus(); }
   }
 
   function resolveInput() {
+    if (!ready || !url.trim()) return;
     setHistory([]);
     void resolve(url.trim(), []);
   }
@@ -193,7 +198,7 @@ function ImportPanel({ defaultDirectory, connected, throughput = 0, inputRef: ex
   }
 
   function navigate(target: string, retained: ResolvedItem[] = []) {
-    if (!connected || resolving || creating) return;
+    if (!ready) return;
     if (catalog) {
       const customDirectory = directoryCustomized.current ? directory : null;
       setHistory((stack) => [...stack, {
@@ -244,11 +249,12 @@ function ImportPanel({ defaultDirectory, connected, throughput = 0, inputRef: ex
   }
 
   async function chooseDirectory() {
+    const sequence = requestSequence.current;
     setChoosingDirectory(true);
     try {
       const next = await api.chooseDirectory();
-      if (next) { directoryCustomized.current = true; setDirectory(next); }
-    } catch (reason) { setError(errorMessage(reason)); }
+      if (next && sequence === requestSequence.current) { directoryCustomized.current = true; setDirectory(next); }
+    } catch (reason) { if (sequence === requestSequence.current) setError(errorMessage(reason)); }
     finally { setChoosingDirectory(false); }
   }
 
@@ -295,33 +301,49 @@ function ImportPanel({ defaultDirectory, connected, throughput = 0, inputRef: ex
     return `${label}${size.size !== null && !size.unknown ? ` · 约 ${bytes(size.size)}` : ''}`;
   }
 
-  function onKeyDown(event: KeyboardEvent) {
-    if (!event.nativeEvent.isComposing && event.key === 'Enter' && (event.metaKey || event.ctrlKey) && catalog) {
+  // WebKit 点击解析后焦点可能回到窗口。仅在导入页可见时响应快捷键。
+  const onShortcut = useEffectEvent((event: KeyboardEvent) => {
+    if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey
+      || !inputRef.current || inputRef.current.closest('[hidden]')) return;
+    if (event.key === 'Escape' && resolving) { event.preventDefault(); cancelResolve(); }
+    if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && catalog && !event.repeat) {
       event.preventDefault();
       void create();
     }
-  }
+  });
+  useEffect(() => {
+    const handle = (event: KeyboardEvent) => onShortcut(event);
+    window.addEventListener('keydown', handle);
+    return () => window.removeEventListener('keydown', handle);
+  }, []);
+
+  const hiddenSelection = hiddenSelectedCount > 0 && <span className="hidden-selection">
+    <span>含 {hiddenSelectedCount} 项未显示</span>
+    <button type="button" className="button" disabled={creating}
+      onClick={() => setSelected(new Set(visibleAvailable.filter((index) => selected.has(index))))}>
+      取消隐藏项勾选
+    </button>
+  </span>;
 
   const back = location && <button type="button" className="icon-button" aria-label="返回上级目录"
     title={location.catalog.title || '返回上级目录'} disabled={creating} onClick={goBack}><ArrowLeft size={14} /></button>;
 
   return (
-    <section className="card import-card" aria-label="导入资源" aria-busy={resolving || creating} onKeyDown={onKeyDown}>
+    <section className="card import-card" aria-label="导入资源" aria-busy={resolving || creating}>
       <form className="url-form" onSubmit={(event) => { event.preventDefault(); resolveInput(); }}>
         <div className="field" data-disabled={creating || undefined}>
           <Link2 aria-hidden="true" />
-          <textarea ref={inputRef} className="field-input" aria-label="资源链接" placeholder="粘贴链接或分享文案，支持多条"
+          <textarea ref={inputRef} className="field-input" aria-label="资源链接" placeholder="粘贴链接、分享文案或 BV 号"
             rows={Math.min(MAX_INPUT_ROWS, url.split('\n').length)} wrap="off"
             value={url} onChange={(event) => changeUrl(event.target.value)} disabled={creating}
             onKeyDown={(event) => {
               if (event.nativeEvent.isComposing) return;
-              if (event.key === 'Escape' && resolving) { event.preventDefault(); cancelResolve(); }
               if (event.key === 'Enter' && !event.shiftKey && !(catalog && (event.metaKey || event.ctrlKey))) {
                 event.preventDefault();
-                if (!loggingIn && !resolving) resolveInput();
+                if (!event.repeat) resolveInput();
               }
             }}
-            title="可粘贴多条链接，按 Shift ↩ 换行" autoCapitalize="off" autoComplete="off" spellCheck={false} autoFocus />
+            title="可粘贴多条链接，按 Shift ↩ 换行" autoCorrect="off" autoCapitalize="off" autoComplete="off" spellCheck={false} autoFocus />
           {!!url && !resolving && <button type="button" className="icon-button" aria-label="清空链接" disabled={creating}
             onClick={() => { changeUrl(''); inputRef.current?.focus(); }}><X size={14} /></button>}
         </div>
@@ -330,13 +352,17 @@ function ImportPanel({ defaultDirectory, connected, throughput = 0, inputRef: ex
             <LoaderCircle className="spinner" aria-hidden="true" />取消
           </button>
           : <button type="submit" className={catalog || login ? 'button secondary' : 'button primary'}
-            disabled={!connected || !url.trim() || creating || loggingIn}>
+            disabled={!ready || !url.trim()}>
             <ArrowRight aria-hidden="true" />解析链接
           </button>}
       </form>
+      {!catalog && !resolving && !error && !location && <div className="import-hint">
+        <span>一次最多解析 32 条链接</span>
+        <span><kbd>↩</kbd> 解析 <kbd>⇧ ↩</kbd> 换行</span>
+      </div>}
       {location && !catalog && <div className="catalog-parent">
         {back}<span className="row-title">{location.catalog.title}</span>
-        {!resolving && !login && <button type="button" className="button" onClick={() => void resolve()}>重试</button>}
+        {!resolving && !login && <button type="button" className="button" disabled={!ready} onClick={() => void resolve()}>重试</button>}
       </div>}
       {resolving && <div className="catalog-loading" aria-busy="true">
         {[0, 1, 2].map((index) => <div key={index} className="catalog-skeleton" aria-hidden="true">
@@ -347,7 +373,7 @@ function ImportPanel({ defaultDirectory, connected, throughput = 0, inputRef: ex
       {error && <Notice onDismiss={() => { setError(null); setLogin(null); }}>
           {error}
           {login === 'browser' && <div className="note-action">
-            <button type="button" className="button secondary" disabled={loggingIn} onClick={() => void browserLogin()}>
+            <button type="button" className="button secondary" disabled={!ready} onClick={() => void browserLogin()}>
               {browserOpened ? '已登录，重新解析' : loggingIn ? '正在打开' : '打开专用 Chrome 登录'}
             </button>
           </div>}
@@ -369,6 +395,7 @@ function ImportPanel({ defaultDirectory, connected, throughput = 0, inputRef: ex
             {catalog.items.length > SEARCH_THRESHOLD && <div className="field search" data-disabled={creating || undefined}>
               <Search aria-hidden="true" />
               <input className="field-input" type="search" aria-label={course ? '筛选课程' : '筛选资源'} placeholder={course ? '搜索课程或章节' : '搜索标题或平台'}
+                autoCorrect="off" autoCapitalize="off" spellCheck={false}
                 value={search} onChange={(event) => setSearch(event.target.value)} disabled={creating} />
               {!!search && <button type="button" className="icon-button" aria-label="清除筛选" onClick={() => setSearch('')}>
                 <X size={14} /></button>}
@@ -380,7 +407,7 @@ function ImportPanel({ defaultDirectory, connected, throughput = 0, inputRef: ex
         </div>
         {catalog.parent_url && <div className="parent-course">
           <span title={catalog.parent_title ?? undefined}>{catalog.parent_title || (course ? '所属课程' : '上级目录')}</span>
-          <button type="button" className="button" disabled={creating} onClick={() => {
+          <button type="button" className="button" disabled={!ready} onClick={() => {
             navigate(catalog.parent_url!);
           }}>{course ? '查看所属课程' : '查看上级目录'}<ArrowRight aria-hidden="true" /></button>
         </div>}
@@ -397,10 +424,10 @@ function ImportPanel({ defaultDirectory, connected, throughput = 0, inputRef: ex
                 <span className="row-copy"><span className="row-title" title={item.title}>{item.title}</span></span>
               </label>
               <button type="button" className="icon-button" aria-label={`查看 ${item.title}`} title="查看作品"
-                disabled={creating} onClick={() => navigate(item.source_url)}><ArrowRight size={14} aria-hidden="true" /></button>
+                disabled={!ready} onClick={() => navigate(item.source_url)}><ArrowRight size={14} aria-hidden="true" /></button>
             </div>
             : isNavigation(item)
-            ? <button key={index} type="button" className="catalog-item navigate" disabled={creating}
+            ? <button key={index} type="button" className="catalog-item navigate" disabled={!ready}
               onClick={() => navigate(item.source_url)}>
               <span className="row-copy">
                 <span className="row-title" title={item.title}>{item.title}</span>
@@ -411,13 +438,16 @@ function ImportPanel({ defaultDirectory, connected, throughput = 0, inputRef: ex
             : <CatalogItem shortLabel={singleGallery} grid={imageGrid && item.kind === 'image'} showSource={mixedSources} key={`${item.resource_id}-${index}`} item={item} index={index}
             checked={selected.has(index)} disabled={creating} onToggle={toggleItem} onPointer={notePointer}
             size={item.available && (effectiveMode !== 'original' || isOriginal(item)) ? estimateSize(item, output).size : null} />)}
-          {!filteredItems.length && <p className="catalog-empty" role="status">没有匹配的资源</p>}
+          {!filteredItems.length && <div className="catalog-empty" role="status">没有匹配的资源
+            <button type="button" className="button secondary" disabled={creating}
+              onClick={() => { setSearch(''); setKind(''); }}>显示全部资源</button>
+          </div>}
         </div>}
         {posts.length > 0 || (!downloadable.length && kinds.includes('post')) ? <div className="catalog-footer">
           <div className="selection-hint" aria-live="polite">
             <span>已选 {posts.length} 篇图文</span>
             {selectedItems.length > 0 && <span>保留 {selectedItems.length} 项媒体</span>}
-            {hiddenSelectedCount > 0 && <span>含 {hiddenSelectedCount} 项未显示</span>}
+            {hiddenSelection}
             {posts.length > MAX_POSTS && <span>每批最多解析 {MAX_POSTS} 篇</span>}
           </div>
           <button type="button" className="button primary" disabled={!canExpand} onClick={() => void create()}>
@@ -441,7 +471,7 @@ function ImportPanel({ defaultDirectory, connected, throughput = 0, inputRef: ex
                   <option value="original">原始音轨</option><option value="mp3">MP3</option><option value="m4a">M4A</option>
                 </Select>
               </label>
-              <label className="config-row">音质
+              <label className="config-row audio-quality">音质
                 {audioFormat === 'original' ? <span className="field-value">原声 · 无转换</span> :
                   <Select aria-label="音频质量" value={audioQuality} onChange={(event) => setAudioQuality(event.target.value)} disabled={creating}>
                     {AUDIO_QUALITIES.map(([value, label]) => <option key={value} value={value}>{qualityLabel(value, label)}</option>)}
@@ -466,7 +496,7 @@ function ImportPanel({ defaultDirectory, connected, throughput = 0, inputRef: ex
             <div className="selection-hint" aria-live="polite">
               <span className="selection-count">已选 {selectedItems.length} 项</span>
               {selectedItems.length > MAX_TASKS && <span>每批最多加入 {MAX_TASKS} 项</span>}
-              {hiddenSelectedCount > 0 && <span>含 {hiddenSelectedCount} 项未显示</span>}
+              {hiddenSelection}
               {estimate.size !== null && <span>约 {bytes(estimate.size)}{estimate.unknown ? ` + ${estimate.unknown} 项大小未知` : ''}</span>}
               {selectedItems.length > 0 && estimate.size === null && <span>大小暂未知</span>}
               {eta !== null && <span title="按当前队列速度估算，不含等待与转换">预计 {duration(eta)}</span>}
@@ -500,7 +530,7 @@ const CatalogItem = memo(function CatalogItem({ item, index, grid, shortLabel, s
     <input type="checkbox" checked={checked} disabled={!item.available || disabled}
       onChange={() => onToggle(index)} aria-label={`选择 ${item.title}`} />
     {item.kind === 'image' && item.platform !== 'image' &&
-      <ImagePreview key={item.source_url} item={item} grid={grid} />}
+      <ImagePreview key={item.source_url} item={item} />}
     <span className="row-copy">
       <span className="row-title" title={item.title}>{page ?? item.title}</span>
       {(subtitle || !item.available) && <span className="row-subtitle">
@@ -516,7 +546,7 @@ const CatalogItem = memo(function CatalogItem({ item, index, grid, shortLabel, s
 });
 
 // 列表外不请求预览。临时地址和防盗链请求头只在 Rust 中可见。
-function ImagePreview({ item, grid }: { item: ResolvedItem; grid: boolean }) {
+function ImagePreview({ item }: { item: ResolvedItem }) {
   const anchor = useRef<HTMLSpanElement>(null);
   const [src, setSrc] = useState<string | null>(null);
   useEffect(() => {
@@ -534,6 +564,6 @@ function ImagePreview({ item, grid }: { item: ResolvedItem; grid: boolean }) {
     return () => { mounted = false; observer.disconnect(); };
   }, [item.source_url, item.resource_id]);
   return <span ref={anchor} className="image-preview" aria-hidden="true">
-    {src ? <img src={src} alt="" onError={() => setSrc(null)} /> : grid && <Images />}
+    {src ? <img src={src} alt="" onError={() => setSrc(null)} /> : <Images />}
   </span>;
 }
